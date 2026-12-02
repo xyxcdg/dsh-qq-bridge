@@ -2461,7 +2461,14 @@ function pump() {
   if (isGroupCh) {
     try { const ghLines = ((GROUP_HIST.cache.get(chKey.slice(6)) || {}).lines || ''); if (ghLines) ghBlock = '\n\n【群里刚才说过的话（逐字，读自群历史）】\n' + ghLines; } catch (_) {}
   }
-  args.push(head + (conv ? '\n\n' + conv : '') + (dig ? '\n\n' + dig : '') + (sense ? '\n\n' + sense : '') + ghBlock + '\n\n【本次任务】\n' + task);
+  // 【2026-12-03 治「回复好慢」】每轮消息都当 agent 任务跑多步工具（实测一句话 25~97 万 tokens / 77~387 秒），
+  // 单轮就远超会话换代阈值→每轮换代→又慢又失忆。这里在正文前加一句「先分诊再动手」：闲聊/情绪/简单问答直接回、
+  // 不调工具，只有明确要办事才走工具链。目的=把普通闲聊从多步压回 1 步基线（约 7.5 万 tokens / 十几秒）。
+  const dispatch = '\n\n【先判断这条消息是什么，再决定动不动手】\n'
+    + '- 纯闲聊 / 情绪 / 寒暄 / 撒娇 / 随口一句 / 简单事实问答：直接用你自己的话回，不要调用任何工具、不要读文件、不要查状态、不要读写记忆，一两句就够。\n'
+    + '- 只有明确要你办事（查资料、读写文件、跑命令、整理数据、做文档、记活动台账、看视频等）才动手，按需用工具。\n'
+    + '- 分不清时按「闲聊」走：先像人一样回一句，别把每一句话都当成任务开工。\n';
+  args.push(head + (conv ? '\n\n' + conv : '') + (dig ? '\n\n' + dig : '') + (sense ? '\n\n' + sense : '') + ghBlock + dispatch + '\n\n【本次任务】\n' + task);
 
   info(`调用 DSH: ch=${chKey} session=${sid || '(新建)'} args=${args.length}`);
   // 拍快照：现在已存在哪些会话目录（新出现的那个就是这次的）
