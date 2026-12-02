@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.1
+
+说话链路可一键关掉「拟人停顿」（示例默认关闭）。
+
+- `speech.rhythm.enabled=false` + `speech.format.gapMs=0` 即彻底去掉两处故意的人工等待（开口前的「先想一下」停顿 + 每条之间的间隔），其余人味设置（拆条排版、AI 味门、表情）不受影响
+- `bridge.config.example.json` 示例默认改为 `gapMs: 0` 并在 `chatStyle` 补 `rhythm.enabled: false`，从示例起步的人拿到就是无拟人停顿
+- 回滚：`rhythm.enabled=true` + `format.gapMs=650`（旧行为固定 650ms）
+
 ## 1.2.0
 
 能力插件化 + 能力之间联动，消除「人机感」。
