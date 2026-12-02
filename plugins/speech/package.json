@@ -1,0 +1,15 @@
+{
+  "name": "dafeiyu-speech",
+  "version": "1.0.0",
+  "private": true,
+  "description": "大肥鱼·说话链路：人格注入 → 语气约束 → AI 味门 → 排版 → 节奏 → 附加物，统一成一个门面。",
+  "main": "index.js",
+  "type": "commonjs",
+  "scripts": {
+    "test": "node selftest.cjs",
+    "bench": "node selftest.cjs --bench"
+  },
+  "dsh": {
+    "note": "这不是 DSH 插件（不进 profile），是 qq-bridge 的内部插件包：目录一个、入口一个、配置一段、自检一条命令。"
+  }
+}

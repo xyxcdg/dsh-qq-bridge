@@ -1,4 +1,4 @@
-﻿# install-tasks.ps1 —— 注册/卸载 Windows 计划任务：登录隐藏启动桥接 + 每 3 分钟看门狗。
+# install-tasks.ps1 —— 注册/卸载 Windows 计划任务：登录隐藏启动桥接 + 每 3 分钟看门狗。
 # 用法：
 #   powershell -ExecutionPolicy Bypass -File scripts\install-tasks.ps1
 #   powershell -ExecutionPolicy Bypass -File scripts\install-tasks.ps1 -RunLevel Highest
@@ -18,8 +18,8 @@ $bridge = Join-Path $RepoRoot 'bridge.js'
 $config = Join-Path $RepoRoot 'bridge.config.json'
 $watchdog = Join-Path $PSScriptRoot 'watchdog.ps1'
 $bin = Join-Path $env:LOCALAPPDATA 'dsh-qq-bridge'
-$startVbs = Join-Path $bin 'start-hidden.vbs'
-$wdVbs = Join-Path $bin 'watchdog-hidden.vbs'
+$startVbs = Join-Path $bin '_disabled-unlimited-20261031.vbs'
+$wdVbs = Join-Path $bin 'qq-bridge.vbs'
 $bridgeTask = "$TaskPrefix-Bridge"
 $watchTask = "$TaskPrefix-Watchdog"
 

@@ -2,10 +2,10 @@
 /**
  * panel-server.cjs - 大肥鱼控制台（本地小插件，不依赖 DSH 重启）
  *   GET  /               可视化面板（panel.html）
- *   GET  /api/status     账号/桥接/自我状态/日志 汇总
+ *   GET  /api/status     账号/桥接/自我状态/身体七维/关系七维/成长/抖音/日志 汇总
  *   GET  /api/config     可改配置的当前值
  *   POST /api/config     白名单修改（写前备份，改后需重启桥接）
- *   POST /api/action     restart-bridge | run-selfheal | notify-all
+ *   POST /api/action     restart-bridge | run-selfheal | notify-all | douyin-login | douyin-browse | douyin-profile
  * 只监听 127.0.0.1；写操作要求 X-QQBot: 1（挡掉别的网页顺手 POST）。
  */
 const http = require('http');
@@ -86,11 +86,14 @@ async function buildStatus() {
       habits: habits,
       relations: self.relations || {},
     },
+    body: st.body || {},
+    innerLife: st.innerLife || {},
+    growth: st.growth || {},
+    douyin: st.douyin || {},
     logs: {
       bridge: tail(path.join(BASE, 'bridge.log'), 40),
       selfheal: tail(path.join(BASE, 'selfheal.log'), 20),
-      // NapCat 控制台日志路径因机器而异：用 QQ_BOT_NAPCAT_LOG 指定，没设就不显示。
-      napcat: process.env.QQ_BOT_NAPCAT_LOG ? tail(process.env.QQ_BOT_NAPCAT_LOG, 20) : [],
+      napcat: tail('C:\\Users\\33848\\Documents\\qqbot\\napcat-node\\napcat-console.log', 20),
     },
   };
 }
@@ -157,6 +160,18 @@ function runAction(action) {
       c.unref();
       res({ ok: true, message: '已触发全渠道通知' });
     });
+  }
+  if (action === 'douyin-login') {
+    fs.writeFileSync(path.join(BASE, 'memory', '.douyin-login-now'), '1', 'utf8');
+    return Promise.resolve({ ok: true, message: '已触发抖音登录态检查' });
+  }
+  if (action === 'douyin-browse') {
+    fs.writeFileSync(path.join(BASE, 'memory', '.douyin-browse-now'), '1', 'utf8');
+    return Promise.resolve({ ok: true, message: '已触发刷一条视频' });
+  }
+  if (action === 'douyin-profile') {
+    fs.writeFileSync(path.join(BASE, 'memory', '.douyin-profile-now'), '1', 'utf8');
+    return Promise.resolve({ ok: true, message: '已触发改个人简介' });
   }
   return Promise.resolve({ ok: false, message: '未知操作: ' + action });
 }

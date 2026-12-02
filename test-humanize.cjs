@@ -3,11 +3,13 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const CFG_PATH = process.env.QQ_BOT_CONFIG || (fs.existsSync(path.join(__dirname, 'bridge.config.json')) ? path.join(__dirname, 'bridge.config.json') : path.join(__dirname, 'bridge.config.example.json'));
 const { planBubbles, isStructured } = require('./humanize.cjs');
 
-const CFG = JSON.parse(fs.readFileSync(CFG_PATH, 'utf8'));
-const SPLIT = CFG.chatStyle.bubbleSplit;
+const CFG = JSON.parse(fs.readFileSync(path.join(__dirname, 'bridge.config.json'), 'utf8'));
+// 【2026-10-30 统一】排版参数已搬进 chatStyle.speech.format；这里走插件的归一化，
+// 这样「旧键兜底」也一起被覆盖到，单测不再依赖配置写在哪个位置。
+const SPEECH_CONFIG = require('./plugins/speech/config.js');
+const SPLIT = SPEECH_CONFIG.normalize(CFG).format;
 const flat = (s) => String(s).replace(/\s+/g, '');
 let pass = 0;
 function t(name, fn) { try { fn(); console.log('  [OK] ' + name); pass++; } catch (e) { console.log('  [FAIL] ' + name + ' :: ' + e.message); process.exitCode = 1; } }
@@ -58,19 +60,21 @@ t('延迟开口/进度的话术里不许出现机器话', () => {
 
 t('配置里确实关掉了「必发 ACK」', () => {
   assert.ok(CFG.chatStyle.enabled === true);
-  assert.ok(CFG.chatStyle.ackDelayMs >= 3000, 'ack 太早说话就跟每次都收到一样了');
+  assert.ok(CFG.chatStyle.ackDelayMs === -1 || CFG.chatStyle.ackDelayMs >= 3000, 'ack 太早说话就跟每次都收到一样了');
 });
 
-t('猫娘人格必须保留（提示词第一段 + 风格开关）', () => {
+t('少女口吻 + 偶尔喵（提示词第一段 + 风格开关）', () => {
   assert.strictEqual(CFG.replyStyle.enabled, true, 'replyStyle 被关掉了');
-  assert.ok(/鲸鱼娘|猫娘/.test(CFG.replyStyle.promptPrefix), 'replyStyle 里没有角色设定');
-  assert.ok(/人格/.test(CFG.chatStyle.promptBlock) && /本喵/.test(CFG.chatStyle.promptBlock), 'promptBlock 没有把人格写在前面');
+  assert.ok(/少女/.test(CFG.replyStyle.promptPrefix), 'replyStyle 里没有少女口吻');
+  assert.ok(/撒娇/.test(CFG.replyStyle.promptPrefix) && /最多一个/.test(CFG.replyStyle.promptPrefix), 'replyStyle 没写清「喵只在撒娇时、一条最多一个」');
+  assert.ok(/人格/.test(CFG.chatStyle.promptBlock) && /大肥鱼/.test(CFG.chatStyle.promptBlock), 'promptBlock 没有把人格写在前面');
   assert.ok(CFG.chatStyle.promptBlock.indexOf('人格') < CFG.chatStyle.promptBlock.indexOf('说话方式'), '人格段必须排在说话方式之前');
 });
 
-t('桥接自己说的话也要有猫味', () => {
-  const all = [].concat(CFG.chatStyle.ackPhrases || [], CFG.chatStyle.progressPhrases || []);
-  for (const s of all) assert.ok(/喵|本喵/.test(s), '「' + s + '」没有猫娘口癖');
+t('固定话术不能满口喵（最多一条带喵）', () => {
+  const all = [].concat(CFG.chatStyle.ackPhrases || [], CFG.chatStyle.progressPhrases || [], CFG.chatStyle.failPhrases || []);
+  const withMeow = all.filter((s) => /喵/.test(s));
+  assert.ok(withMeow.length <= 1, '固定话术里有 ' + withMeow.length + ' 条带喵，太多了：' + withMeow.join(' / '));
 });
 
 console.log('\n' + (process.exitCode ? 'FAILED' : 'PASS') + ' - ' + pass + ' checks');

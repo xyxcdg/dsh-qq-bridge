@@ -1,6 +1,6 @@
 {
   "name": "dsh-qq-bridge",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "把 DeepSeek Harness 接进 QQ 的 OneBot v11 桥：人格化回复、自我状态、心情、语音、表情包、主动搭话、群活动留档、面板与自愈",
   "main": "bridge.js",
   "scripts": {

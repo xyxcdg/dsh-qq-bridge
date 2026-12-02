@@ -1,0 +1,14 @@
+{
+  "name": "dafeiyu-freedom",
+  "version": "1.0.0",
+  "private": true,
+  "description": "大肥鱼·自由时间：她自己的时间与行为（qq-bridge 内部插件包）",
+  "main": "index.js",
+  "type": "commonjs",
+  "scripts": {
+    "test": "node selftest.cjs"
+  },
+  "dsh": {
+    "note": "这不是 DSH 插件（不进 profile），是 qq-bridge 的内部插件包：目录一个、入口一个、配置一段、自检一条命令。"
+  }
+}

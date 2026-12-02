@@ -15,39 +15,38 @@ const path = require('path');
 const WebSocket = require('ws');
 
 const SRC = __dirname;
-const CFG_PATH = process.env.QQ_BOT_CONFIG || (fs.existsSync(path.join(SRC, 'bridge.config.json')) ? path.join(SRC, 'bridge.config.json') : path.join(SRC, 'bridge.config.example.json'));
 const DIR = path.join(SRC, 'tmp', 'addressing-test');
 const PORT = 3999;
 
 const CASES = [
   { label: 'master-private', user_id: 10002, group_id: null, want: '老爹' },
-  { label: 'female-private', user_id: 20001, group_id: null, want: '姐姐' },
-  { label: 'male-group', user_id: 20002, group_id: 100000001, want: '哥哥' },
-  { label: 'unknown-sex-group', user_id: 20003, group_id: 100000001, want: '同学' },
+  { label: 'female-private', user_id: 2889328590, group_id: null, want: '姐姐' },
+  { label: 'male-group', user_id: 10001, group_id: 1129208356, want: '哥哥' },
+  { label: 'unknown-sex-group', user_id: 10002, group_id: 1129208356, want: '同学' },
 ];
-const SEX_STRANGER = { '20001': 'female', '10002': 'male' };
-const SEX_GROUP = { '10001': 'male', '10002': 'unknown', '20002': 'male', '20003': 'unknown' };
+const SEX_STRANGER = { '2889328590': 'female', '10002': 'male' };
+const SEX_GROUP = { '10001': 'male', '10002': 'unknown', '10002': 'male' };
 
 function setup() {
   fs.mkdirSync(path.join(DIR, 'sessions'), { recursive: true });
   // 依赖随 bridge.js 的 require 增长（self.cjs / asr.cjs 都是后加的）：按存在性拷，少一个就整条测试静默失败。
-  const DEPS = ['bridge.js', 'humanize.cjs', 'proactive.cjs', 'mood.cjs', 'voice.cjs', 'self.cjs', 'asr.cjs', 'senses.cjs', 'see.ps1', 'persona.md'];
-  for (const f of DEPS) {
-    if (!fs.existsSync(path.join(SRC, f))) continue;
-    fs.copyFileSync(path.join(SRC, f), path.join(DIR, f));
-  }
-  fs.copyFileSync(path.join(SRC, 'fixtures', 'stub-dsh-addressing.cjs'), path.join(DIR, 'stub-dsh.cjs'));
-  const cfg = JSON.parse(fs.readFileSync(CFG_PATH, 'utf8'));
+  // 依赖从 bridge.js 的 require 自动推导（2026-10-23：手写白名单漏了 browse.cjs，四条沙箱测试一起假红）
+  require('./test-sandbox-deps.cjs').copyDeps(SRC, DIR);
+  fs.copyFileSync(path.join(SRC, 'tmp', 'stub-dsh-addressing.cjs'), path.join(DIR, 'stub-dsh.cjs'));
+  const cfg = JSON.parse(fs.readFileSync(path.join(SRC, 'bridge.config.json'), 'utf8'));
   cfg.onebotWs = 'ws://127.0.0.1:' + PORT;
   cfg.notifyOnStartup = false;
   cfg.sessionLock = { enabled: false };
   cfg.dshBin = path.join(DIR, 'stub-dsh.cjs');
-  cfg.senses = { enabled: false }; // 无头/CI 环境不要截图探身体，否则每次启动白等超时
   cfg.nodeExe = process.execPath;
   cfg.dshCwd = DIR;
   cfg.dshHome = DIR;
   cfg.sessionStoreRoot = path.join(DIR, 'sessions');
   cfg.turnRetryCount = 0;
+  // 【2026-10-24】这几个测试测的是 **API 路径**（称呼/名单/插队/会话换代）。线上口径是
+  // 「所有闲聊都走本地」，本地闲聊会把消息吃掉、根本不会 spawn DSH ⇒ 断言「没捕获到提示词」
+  // 会变成假红（不是回归）。所以这里显式关掉本地闲聊，只留被测的那条链路。
+  cfg.localChat = Object.assign({}, cfg.localChat, { enabled: false });
   cfg.sessionRecycle = Object.assign({}, cfg.sessionRecycle, { enabled: false });
   cfg.proactive = Object.assign({}, cfg.proactive, { enabled: false });
   cfg.voice = Object.assign({}, cfg.voice, { enabled: false, eggChance: 0, originalChance: 0 });
@@ -55,11 +54,6 @@ function setup() {
   cfg.groupChime = Object.assign({}, cfg.groupChime, { enabled: false });
   cfg.chatStyle = Object.assign({}, cfg.chatStyle, { ackDelayMs: 600000, progressDelayMs: 600000 });
   cfg.privateTriggerForOthers = false;
-  // 群里那两条用例不是主人发的：把测试群放进 openTriggerGroups，才走到称呼解析。
-  cfg.openTriggerGroups = [100000001];
-  // 白名单要覆盖用例里所有人（否则非主人私聊会被准入拦掉，看起来像「没跑」）。
-  cfg.allowedPrivateUsers = ['10002', '20001'];
-  cfg.allowedGroups = ['100000001'];
   fs.writeFileSync(path.join(DIR, 'bridge.config.json'), JSON.stringify(cfg, null, 2), 'utf8');
   try { fs.unlinkSync(path.join(DIR, 'state.json')); } catch (_) {}
   for (const f of fs.readdirSync(DIR)) if (/^prompt-(\d+)\.(txt|json)$/.test(f) || f === 'prompt-count.txt') { try { fs.unlinkSync(path.join(DIR, f)); } catch (_) {} }
@@ -117,7 +111,9 @@ function assertAll() {
     const checks = {
       ['称呼对方「' + c.want + '」']: t.includes('称呼对方「' + c.want + '」'),
       ['要' + c.want + '道歉']: t.includes('要' + c.want + '道歉'),
-      '归属句保留（老爹家的猫娘）': t.includes('老爹家的猫娘'),
+      // 【2026-11-16 修】2026-10-31 老爹统一命名「大肥鱼」→「洄」，人格归属句已改成
+      // 「老爹家的洄」；旧断言写死「老爹家的大肥鱼」是过时夹具（不是回归）。两种都认。
+      '归属句保留（老爹家的洄）': t.includes('老爹家的洄') || t.includes('老爹家的大肥鱼'),
       '旧称呼「主人」未残留': !/(称呼对方「主人」|要主人道歉|主人这次的任务)/.test(t),
       '占位符未泄漏 {ADDR}': !t.includes('{ADDR}'),
     };

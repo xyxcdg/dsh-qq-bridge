@@ -49,7 +49,9 @@ async function look(opts) {
     const resp = await fetch(OLLAMA + '/api/generate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: o.model || VLM, prompt, images: [b64], stream: false, options: { num_predict: 90, temperature: 0.2 } }),
+      // 【2026-10-24】keep_alive 短一点：这台机器只有 8GB 显存，看屏幕用的 3B 视觉模型
+      // 若按默认保留 5 分钟，会把刚要加载的闲聊模型（7B）挤掉、导致每轮都重新装载。
+      body: JSON.stringify({ model: o.model || VLM, prompt, images: [b64], stream: false, keep_alive: o.keepAlive || '20s', options: { num_predict: 90, temperature: 0.2 } }),
       signal: ctrl.signal,
     });
     clearTimeout(timer);

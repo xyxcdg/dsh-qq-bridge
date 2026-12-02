@@ -1,4 +1,4 @@
-﻿# watchdog.ps1 —— 心跳判活；桥接不在就（经隐藏 vbs）拉起。由计划任务每 3 分钟调用。
+# watchdog.ps1 —— 心跳判活；桥接不在就（经隐藏 vbs）拉起。由计划任务每 3 分钟调用。
 # 判据只看两件事：heartbeat.json 是否新鲜、里面记的 pid 是否还活着。不动别的东西。
 [CmdletBinding()]
 param(
@@ -55,7 +55,7 @@ if ($pidAlive) {
   exit 0
 }
 
-$startVbs = Join-Path $bin 'start-hidden.vbs'
+$startVbs = Join-Path $bin '_disabled-unlimited-20261031.vbs'
 if (-not (Test-Path $startVbs)) {
   Write-Log ("找不到 " + $startVbs + "，先运行 scripts\install-tasks.ps1")
   exit 1

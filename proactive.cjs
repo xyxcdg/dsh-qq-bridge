@@ -48,13 +48,17 @@ function proactiveGate(o) {
   const day = localDayKey(now);
   const pr = state.proactive || {};
   const count = pr.day === day ? Number(pr.count || 0) : 0;
-  if (count >= (Number(P.maxPerDay) || 2)) return { allow: false, reason: 'daily-cap', count };
+  // 【2026-10-24 修】原来是 Number(P.maxPerDay) || 2：配置显式写 0 会被吞成 2（「今天不许主动」变成两次）。
+  const maxPerDay = Number.isFinite(Number(P.maxPerDay)) ? Number(P.maxPerDay) : 2;
+  if (count >= maxPerDay) return { allow: false, reason: 'daily-cap', count };
 
   const lastUserAt = Number((state.lastUserAt || {})['private:' + String(cfg.masterQQ || '')] || 0);
   const silenceMs = lastUserAt ? (now - lastUserAt) : 0;
   // 从没说过话（没有记录）不算"安静很久"，否则一上线就会主动找人说第一句。
   if (!lastUserAt) return { allow: false, reason: 'no-history' };
-  if (silenceMs < (Number(P.minSilenceMs) || 3 * 3600 * 1000)) {
+  // 【2026-10-24 修】同理：minSilenceMs 显式写 0（随时都可以开口）以前会被 || 吞成 3 小时。
+  const minSilence = Number.isFinite(Number(P.minSilenceMs)) ? Number(P.minSilenceMs) : 3 * 3600 * 1000;
+  if (silenceMs < minSilence) {
     return { allow: false, reason: 'too-soon', silenceMs };
   }
   if (rand() > (Number.isFinite(Number(P.probability)) ? Number(P.probability) : 0.5)) {

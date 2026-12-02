@@ -13,6 +13,8 @@ selfheal.log
 *.log
 tmp/
 logs/
+__pycache__/
+*.pyc
 
 # 活动留档（含真实 QQ 号与聊天内容）
 activity/

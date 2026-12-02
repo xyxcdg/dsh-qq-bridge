@@ -59,7 +59,7 @@ async function buildStatus() {
   const cfg = readJson(CFG_PATH, {});
   const st = readJson(STATE_PATH, {});
   const hb = readJson(HB_PATH, {});
-  const [acct, p3001, p6099] = await Promise.all([probeAccount(false), probePort(3001), probePort(6099)]);
+  const [acct, p3001, p6099, p8123] = await Promise.all([probeAccount(false), probePort(3001), probePort(6099), probePort(8123)]);
   const self = st.self || {};
   const moods = st.moods || {};
   let mood = 'calm', moodAt = 0;
@@ -68,16 +68,53 @@ async function buildStatus() {
   const habits = (self.habits || []).map((h) => h && h.text).filter(Boolean);
   const rel = self.relations || {};
   const impressions = Object.keys(rel).map((k) => k + ' → ' + (rel[k].impression || '') + '（亲近 ' + Math.round(Number(rel[k].closeness || 0)) + '/90）');
+  // 【2026-10-25 v2】渠道并集：换代后 state.sessions 里那个键会被删掉，只看 sessions 会让
+  // 老爹私聊与两个大群从状态里消失（面板已同样修复）。这里给出 bound 标记，谁是「等下条消息新建」一目了然。
+  const chKeys = new Set([...Object.keys(st.sessions || {}), ...Object.keys(st.usage || {}),
+    ...Object.keys(st.sessionBornAt || {}), ...Object.keys(st.lastUserAt || {}), ...Object.keys(st.recycled || {})]);
+  const channels = [...chKeys].map((ch) => ({
+    channel: ch,
+    bound: Boolean((st.sessions || {})[ch]),
+    sessionId: String((st.sessions || {})[ch] || ''),
+    tokens: Number((st.usage || {})[ch] || 0),
+    recycledReason: String(((st.recycled || {})[ch] || {}).reason || ''),
+    recycledAt: Number(((st.recycled || {})[ch] || {}).at || 0),
+    ctxTokens: Number(((st.recycled || {})[ch] || {}).inputTokens || 0),
+  })).sort((a, b) => b.tokens - a.tokens);
   return {
-    account: { online: !!(acct && acct.ok && acct.online), nickname: (acct && acct.nickname) || '', userId: (acct && acct.userId) || '', error: (acct && acct.error) || '' },
+    // 【2026-10-25 半登录】account.online 只表示 ws 通、get_login_info 返回 ok；
+    // 半登录时 online=true 而 nickname 为空、消息一条都送不到。所以必须把
+    // good / halfLogin / healthNote 一起报出去，否则「在线」会替故障背书。
+    account: {
+      online: !!(acct && acct.ok && acct.online),
+      good: !!(acct && acct.ok && acct.online && acct.good !== false && !acct.halfLogin && String(acct.nickname || '').trim()),
+      halfLogin: !!(acct && acct.halfLogin),
+      nickname: (acct && acct.nickname) || '',
+      userId: (acct && acct.userId) || '',
+      error: (acct && acct.error) || '',
+      healthNote: !acct || !acct.ok ? '探针失败：' + String((acct && acct.error) || 'unknown')
+        : (acct.online === false ? '账号离线'
+          : ((acct.halfLogin || !String(acct.nickname || '').trim())
+            ? '半登录：昵称空，send_msg 返回 retcode:0 但消息不会送达 —— 需重启 NapCat（自愈会处理）'
+            : '正常')),
+    },
     bridge: { pid: hb.pid || null, alive: alive(hb.pid), connected: !!hb.connected, ageSec: hb.ts ? Math.round((now - Number(hb.ts)) / 1000) : null, tasks: hb.tasks || 0 },
     ports: { onebot3001: p3001, webui6099: p6099 },
+    channels,
     sessions: st.sessions || {},
     usage: st.usage || {},
     recycled: st.recycled || {},
+    // 桥接 2026-10-25 新增的两件事：换代后的对话纪要（本地 7B）与群消息梳理（本地 7B）。
+    convSummaries: st.convSummaries || {},
+    digests: st.digests || {},
+    digestTried: st.digestTried || {},
     self: { day: self.born ? Math.floor((now - Number(self.born)) / DAY) + 1 : 1, turns: self.turns || 0, fatigue: Math.round(Number(self.fatigue || 0)), mood: mood,
             attention: (self.attention && self.attention.focus) || '', thoughts: thoughts, habits: habits, impressions: impressions },
+    // 【2026-10-25】8123 那个独立面板已停用（现在看 DSH 侧栏「大肥鱼」），
+    // 所以不能无条件把 URL 当「面板在这里」——探不到就直说，别让人点进去是空的。
     panel: PANEL,
+    panelOnline: p8123,
+    panelNote: p8123 ? '老的独立面板在跑（127.0.0.1:8123）' : '8123 没在跑：现在用 DSH 侧栏的「大肥鱼」面板',
   };
 }
 
@@ -170,6 +207,7 @@ const TOOLS = [
 
 async function callTool(name, args) {
   const a = args || {};
+  if (process.env.DSH_FREEDOM === '1') return { content: [{ type: 'text', text: '自由时间禁止对外动作：QQ 机器人运维工具已冻结。' }], isError: true };
   if (name === 'status') return { content: [{ type: 'text', text: JSON.stringify(await buildStatus(), null, 2) }] };
   if (name === 'config_get') return { content: [{ type: 'text', text: JSON.stringify(configView(), null, 2) }] };
   if (name === 'config_set') return { content: [{ type: 'text', text: JSON.stringify(configSet(a), null, 2) }] };

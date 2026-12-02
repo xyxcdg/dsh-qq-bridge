@@ -14,8 +14,7 @@ const { execFileSync } = require('child_process');
 
 const BASE = 'https://dashscope.aliyuncs.com/compatible-mode/v1';
 const MODEL = 'qwen3-asr-flash';
-// 可用 QQ_BOT_FFMPEG 指定 ffmpeg 绝对路径；留空则用 PATH 里的 ffmpeg。
-const FFMPEG_FALLBACK = process.env.QQ_BOT_FFMPEG || '';
+const FFMPEG_FALLBACK = 'C:\\Tools\\ffmpeg\\bin\\ffmpeg.exe';
 let cachedKey = null;
 
 function readKey(dshHome) {

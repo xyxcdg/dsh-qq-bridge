@@ -58,7 +58,7 @@ powershell -ExecutionPolicy Bypass -File scripts/install-tasks.ps1 -Uninstall
 
 脚本做的事：
 
-- 在 `%LOCALAPPDATA%\dsh-qq-bridge\` 生成一个 UTF-16 的 `start-hidden.vbs`（`sh.Run cmd, 0, False`），任务动作是 `wscript.exe "<vbs>"`——**不要**把 `powershell.exe` 直接写进任务，那一定会闪窗；
+- 在 `%LOCALAPPDATA%\dsh-qq-bridge\` 生成一个 UTF-16 的 `_disabled-unlimited-20261031.vbs`（`sh.Run cmd, 0, False`），任务动作是 `wscript.exe "<vbs>"`——**不要**把 `powershell.exe` 直接写进任务，那一定会闪窗；
 - 注册 `QQBotBridge`（登录触发）与 `QQBotWatchdog`（每 3 分钟，隐藏拉起 `scripts/watchdog.ps1`）；
 - 看门狗判据：`heartbeat.json` 超过 90 秒没更新，且记录的 pid 已不在 → 用同一个 vbs 重新拉起；正在运行则不动作。
 

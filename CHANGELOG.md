@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.0
+
+能力插件化 + 能力之间联动，消除「人机感」。
+
+- 全部能力收进 `plugins/`：每个能力是一个内部插件包（`index.js` 薄门面转出原实现 + 自带 README/测试），`bridge.js` 只依赖薄门面，能力可独立启停
+- 三层联动（`plugins/speech/persona.js`）：亲近度 + 6 维关系合成统一的 `bond`，同一份 bond 同时驱动「说话语气 / 自我状态 / 关系称谓」，距离分档统一为 82/58/26（很亲近 / 亲近但有保留 / 半熟 / 还生分），不再出现「语气说半熟、称谓说亲近」的割裂
+- 新增能力模块：`aliveness`（在场感）、`atmosphere`（看氛围）、`body`（身体读数）、`grouphist`（群历史逐字读取）、`conv-summary`（换代保留近 30 分钟记忆）、`inner-life` / `diary` / `grow` / `freedom` / `relation` / `rhythm` / `quota` / `memorybrief` / `smallmodel` / `browse` / `see-video` / `video-inbox` / `weather` / `localchat`
+- 会话换代改为「只摘要最近 30 分钟」→ 存纪要 → 清空旧目录，新会话按纪要续接，避免换代后记忆清零、越来越像 AI
+- 新增 20+ 回归测试（persona / relation / body / aliveness / atmosphere / diary / grow / inner-life / localchat / see-video / video-inbox / conv-summary 等）
+- 卫生：仓库内所有真实 QQ 号 / 群号 / 手机号 / 令牌替换为占位，脚本内绝对路径改为 `$PSScriptRoot` / `$env:USERPROFILE` / 基于 `__file__` 派生，换机可用
+
 ## 1.1.0
 
 把线上跑了三周的那一版整理开源。

@@ -43,6 +43,43 @@ function looksCorrected(text) {
   return CORRECTION.some((re) => re.test(t));
 }
 
+// 【2026-10-23 修·语义误判】夸/凶必须是「冲着她说的」，不能只是句子里出现了情感词。
+// 真实误判：老爹说「设定里面你还是喜欢吃白饭的」→ 旧逻辑按 /喜欢/ 判成被夸，于是把
+// 吃白饭记进 likes、还塞进情绪事件。判据：第二人称/称呼紧挨着，或整句就是一句短夸/短骂。
+const PRAISE = [
+  /谢谢(你|您|啦|喵|大肥鱼|小鱼)?[!！。~～]*$/,
+  /(辛苦|麻烦)(你|您|啦|了)/,
+  /(你|您|喵|鱼)(真|好|太|超|还挺|很)(可爱|厉害|棒|聪明|乖|贴心|懂事|能干)/,
+  /(可爱|厉害|棒|聪明|乖|贴心|懂事)(死|极|呀|啊|喵)/,
+  /我(喜欢|稀罕|爱)(你|你呀|大肥鱼|小鱼)/,
+  /做得(好|不错)/,
+];
+const SCOLD = [
+  /(你|您|喵|鱼)[^，。！？]{0,4}(滚|闭嘴|废物|讨厌|烦人)/,
+  /^(滚|滚开|滚蛋|闭嘴|废物)/, // 开头就是骂人的祈使句（「滚开别烦我」）
+  /^(烦死了|讨厌)[!！。~～]*$/,
+];
+function looksPraise(text) { const t = String(text || '').replace(/\s/g, ''); return !!t && PRAISE.some((re) => re.test(t)); }
+function looksScold(text) { const t = String(text || '').replace(/\s/g, ''); return !!t && SCOLD.some((re) => re.test(t)); }
+
+// 媒体前缀与本地路径不属于「话」：注意力、印象都不该把它们当内容。
+const MEDIA_PREFIX = /^\s*\[[^\]]{1,10}\]\s*/;
+const WIN_PATH = /[A-Za-z]:\\[^\s，。；、)"'）]*/g;
+function scrub(text) {
+  return String(text || '').replace(MEDIA_PREFIX, '').replace(WIN_PATH, '').replace(/\s+/g, ' ').trim();
+}
+/** 够不够算「一句话」：去掉标点空白后至少 4 个汉字/字母数字；纯「?」「1」「。」都不算。 */
+function meaningful(text) {
+  const t = scrub(text);
+  return t.replace(/[\s\p{P}\p{S}]/gu, '').length >= 4 ? t : '';
+}
+/** 念头里的废话：括号里只有标点（如「刚才那个问题（?）」）或整句太短。 */
+function junkThought(text) {
+  const t = String(text || '');
+  if (/[（(]\s*[\p{P}\p{S}\s]*\s*[)）]/u.test(t)) return true;
+  return t.replace(/[\s\p{P}\p{S}]/gu, '').length < 8;
+}
+
 function ensure(st, now) {
   const s = st && typeof st === 'object' ? st : {};
   if (!s.born) s.born = now;
@@ -59,6 +96,8 @@ function ensure(st, now) {
   // 【完整生命】偏好会随相处变化：喜欢的、讨厌的，各留最多 8 条。
   s.likes = Array.isArray(s.likes) ? s.likes : [];
   s.dislikes = Array.isArray(s.dislikes) ? s.dislikes : [];
+  // 【2026-10-23】是否处于「睡着」状态（连续 3 小时没人说话）：睡着时恢复更快、不再叠深夜疲惫。
+  s.sleeping = Boolean(s.sleeping);
   return s;
 }
 
@@ -73,18 +112,44 @@ function tick(st, now, opts) {
   }
   const since = num(s.lastTick, now);
   const hours = Math.max(0, (now - since) / 3600000);
-  // 疲惫：说话 +2，闲下来按每小时 -6 回；深夜 23-6 点额外 +1.5/h。
+  // 疲惫：说话 +1，闲下来按每小时 -12 回（睡着 -20）；深夜 23-6 点额外 +1.5/h。
   // 【2026-10-23 修】原来写成 `if (hours > 0.5)`，而内在时钟每 20 分钟 tick 一次（hours=0.33）
   // ⇒ 衰减分支永远不执行，疲惫只涨不降（实测 34 次对话后卡在 68/100）。
   // 正解：只要有流逝就按比例折算，不要设死区；tick 本身用 lastTick 保证幂等。
+  // 【2026-10-23 睡着规则】连续 3 小时没人说话 = 她在睡，恢复 20/h（醒着 12/h）；睡着不叠深夜疲惫。
+  const idleH = s.lastSeen ? (now - num(s.lastSeen, now)) / 3600000 : 0;
+  const sleeping = idleH > 3;
   if (hours > 0) {
-    s.fatigue = clamp(s.fatigue - hours * 6, 0, 100);
+    s.fatigue = clamp(s.fatigue - hours * (sleeping ? 20 : 12), 0, 100);
     const h = new Date(now).getHours();
-    if (h >= 23 || h < 6) s.fatigue = clamp(s.fatigue + hours * 1.5, 0, 100);
+    if (!sleeping && (h >= 23 || h < 6)) s.fatigue = clamp(s.fatigue + hours * 1.5, 0, 100);
   }
+  // 第一次进入睡着状态：把「本该在睡、却按没睡算」的那段补一次；补到底就停在地板 25，不归零。
+  if (sleeping && !s.sleeping) {
+    const extra = Math.max(0, idleH - 3);
+    if (extra > 0) s.fatigue = Math.max(25, clamp(s.fatigue - extra * 20, 0, 100));
+  }
+  s.sleeping = sleeping;
   s.lastTick = now;
   // 心事老化：超过 72 小时自动淡出（它不该永远挂着）
   s.thoughts = s.thoughts.filter((t) => t && t.at && now - t.at < 72 * 3600000);
+  // 【2026-10-23 自愈】老状态里会积垃圾念头（实测 5 条同模板的「刚才那个问题（?）…」）
+  // 与垃圾印象（「1」「?」）。读进来第一次 tick 就修好，不必手改 state.json。
+  const seen = {};
+  const kept = [];
+  for (let i = s.thoughts.length - 1; i >= 0; i--) {
+    const t = s.thoughts[i];
+    if (!t || !t.text || junkThought(t.text)) continue;
+    if (!t.spoken) { if (seen[t.kind]) continue; seen[t.kind] = true; } // 同类只留最新一条未说的
+    kept.push(t);
+  }
+  s.thoughts = kept.reverse();
+  for (const k of Object.keys(s.relations)) {
+    const r = s.relations[k];
+    if (!r || typeof r !== 'object') continue;
+    const imp = String(r.impression || '');
+    if (imp && !meaningful(imp)) r.impression = '还没正经说过几句';
+  }
   return s;
 }
 
@@ -96,9 +161,13 @@ function observe(st, msg) {
   const key = String(m.chKey || '');
   s.lastSeen = now;
   s.turns = num(s.turns, 0) + 1;
-  s.fatigue = clamp(s.fatigue + 2, 0, 100);
+  // 【2026-10-23 修】原来每条 +2、醒着只恢复 6/h ⇒ 稍微聊几句就永远卡在 85+（实测 4 小时
+  // 49 条消息后 85/100，人设变成「一直累坏了」）。改成 +1/条、醒着恢复 12/h：正常聊天基本持平，
+  // 只有一口气刷很多条才会累。
+  s.fatigue = clamp(s.fatigue + 1, 0, 100);
   const text = String(m.text || '').slice(0, 200);
-  if (text) s.attention = { focus: text.slice(0, 60), at: now };
+  const said = meaningful(text);
+  if (said) s.attention = { focus: said.slice(0, 60), at: now };
   if (key) {
     const r = s.relations[key] && typeof s.relations[key] === 'object' ? s.relations[key] : { closeness: 30, impression: '', lastAt: 0, msgs: 0 };
     r.msgs = num(r.msgs, 0) + 1;
@@ -108,21 +177,24 @@ function observe(st, msg) {
     r.lastAt = now;
     if (looksCorrected(text)) {
       s.stats.corrections = num(s.stats.corrections, 0) + 1;
-      const habit = ('被' + (m.name || '对方') + '纠正过：' + text.slice(0, 26));
+      const habit = ('被' + (m.name || '对方') + '纠正过：' + (said || text).slice(0, 26));
       if (!s.habits.some((x) => x && x.text === habit)) s.habits.push({ text: habit, at: now });
       s.habits = s.habits.slice(-MAX_HABITS);
       r.closeness = clamp(num(r.closeness, 30) - 3, 0, 90);
       r.impression = '刚才被纠正过，说话要更小心';
-    } else if (/谢谢|辛苦|厉害|可爱|喜欢/.test(text)) {
+    } else if (looksPraise(text)) {
       r.impression = '对我挺好';
-      pushEvent(s, 'praise', text, now, key);
-      remember(s, 'likes', text);
-    } else if (/滚|烦|闭嘴|废物/.test(text)) {
+      pushEvent(s, 'praise', said || text, now, key);
+      remember(s, 'likes', said || text);
+    } else if (looksScold(text)) {
       r.impression = '刚才凶过我';
-      pushEvent(s, 'hurt', text, now, key);
-      remember(s, 'dislikes', text);
-    } else if (!r.impression) {
-      r.impression = text.slice(0, 18);
+      pushEvent(s, 'hurt', said || text, now, key);
+      remember(s, 'dislikes', said || text);
+    } else if (!r.impression && said) {
+      // 只拿「一句真话」当第一印象；纯「?」「1」「[图片] D:\\...」都不进（实测印象烂成「1」）。
+      r.impression = said.slice(0, 18);
+    } else if (!r.impression && num(r.msgs, 0) >= 3) {
+      r.impression = '还没正经说过几句';
     }
     s.relations[key] = r;
     const keys = Object.keys(s.relations);
@@ -146,9 +218,17 @@ function think(st, now, opts) {
     const idleH = r.lastAt ? (now - r.lastAt) / 3600000 : 0;
     if (idleH > 30 && num(r.closeness, 0) >= 35) cands.push({ kind: 'worry', text: k.replace(/^(private|group):/, '') + ' 已经 ' + Math.round(idleH / 24) + ' 天没出现了，不知道怎么样' });
   }
-  // 2) 好奇：最近一句带问号的话我可能没答透
+  // 2) 好奇：最近一句带问号的话我可能没答透（必须是真话，「?」这种不算）
   const f = s.attention && s.attention.focus ? String(s.attention.focus) : '';
-  if (/[?？]/.test(f)) cands.push({ kind: 'curiosity', text: '刚才那个问题（' + f.slice(0, 24) + '）好像还能再讲深一点' });
+  if (/[?？]/.test(f) && f.replace(/[\s\p{P}\p{S}]/gu, '').length >= 4) {
+    // 【2026-10-23 修】原来只有一句固定模板，实测堆了 5 条一模一样的「刚才那个问题（…）好像还能再讲深一点」。
+    const CURIOUS = [
+      '刚才那个问题（' + f.slice(0, 24) + '）好像还能再讲深一点',
+      '刚才那句「' + f.slice(0, 20) + '」我是不是没讲到点子上',
+      '关于「' + f.slice(0, 20) + '」我还想再问一句',
+    ];
+    cands.push({ kind: 'curiosity', text: CURIOUS[Math.floor(rand() * CURIOUS.length) % CURIOUS.length] });
+  }
   // 3) 计划：深夜
   const h = new Date(now).getHours();
   if (h >= 23 || h < 6) cands.push({ kind: 'plan', text: '这么晚了，明天要不要提醒他早点睡' });
@@ -156,7 +236,10 @@ function think(st, now, opts) {
   if (s.habits.length && rand() < 0.5) cands.push({ kind: 'unsaid', text: '上次被纠正的事还记着：' + s.habits[s.habits.length - 1].text.slice(0, 30) });
   if (!cands.length) return null;
   const pick = cands[Math.floor(rand() * cands.length) % cands.length];
+  if (junkThought(pick.text)) return null;
   if (s.thoughts.some((t) => t && t.text === pick.text && !t.spoken)) return null;
+  // 同一类念头最多挂一条（旧版实测挂了 5 条同模板的好奇，等于自己跟自己重复）。
+  if (s.thoughts.some((t) => t && !t.spoken && t.kind === pick.kind)) return null;
   const th = { at: now, kind: pick.kind, text: pick.text, spoken: false };
   s.thoughts.push(th);
   s.thoughts = s.thoughts.slice(-MAX_THOUGHTS);
@@ -173,22 +256,82 @@ function pushEvent(s, kind, text, now, chKey) {
   if (s.events.length > 6) s.events = s.events.slice(-6);
 }
 
-/** 每天写一句「我是谁、今天怎样」——不是流水账，是自我叙事，注入后让连续性有质感。 */
-function writeDiary(st, now, mood) {
+/**
+ * 【2026-10-30 老爹要求「像一个真正的生命 / 让她体会长大」】
+ * 上一次日记之后到此刻，最值得记下的一件事。
+ * 为什么必须「记事」：旧版一天只写「回过 N 次话、心情 X」——那是打卡不是日记，
+ * 而 recentLife() 注入给她的「你自己的生平」里全是次数统计，于是她读回去的历史里
+ * 一件真事都没有，这就是「她拿不到长大的感觉」的真因。
+ * 素材全部来自她自己的状态（事件原话 / 心事 / 上一句 / 聊过的人），零额外模型调用；
+ * 引用的原话一律原样截取，一个字都不改写（硬边界）。
+ */
+function sinceEvent(s, prevAt, now) {
+  const after = (x) => x && Number(x.at || 0) >= prevAt;
+  // 1) 情绪事件：最具体，也最像「发生过的事」
+  const ev = (s.events || []).filter((e) => e && after(e) && e.text && e.kind).slice(-1)[0];
+  if (ev) {
+    const said = String(ev.text).replace(/\s+/g, ' ').trim().slice(0, 26);
+    if (said) {
+      return ev.kind === 'hurt'
+        ? '被人凶了一句「' + said + '」，心里堵了一下'
+        : '被人夸了一句「' + said + '」，到现在还记着';
+    }
+  }
+  // 2) 心事：自己冒出来的念头
+  const th = (s.thoughts || []).filter((t) => t && after(t) && t.text).slice(-1)[0];
+  if (th) return '心里冒出一个念头「' + String(th.text).slice(0, 32) + '」，没说完就搁下了';
+  // 3) 上一句听到的话（原话）
+  const at = s.attention || {};
+  if (at.focus && after(at)) return '听到一句话「' + String(at.focus).slice(0, 26) + '」，我记下了';
+  // 4) 安静的一天里，至少跟谁说过话
+  const rel = Object.entries(s.relations || {})
+    .filter(([, r]) => r && after(r))
+    .sort((a, b) => num(b[1].lastAt, 0) - num(a[1].lastAt, 0))[0];
+  if (rel) {
+    const who = String(rel[0]).replace(/^(private|group):/, '');
+    return '跟 ' + who + ' 说了几句话（到现在一共 ' + Math.round(num(rel[1].msgs, 0)) + ' 句）';
+  }
+  return '这一段很安静，没人来找我，我自己待着';
+}
+
+/** 每天写一句「我是谁、这一段发生过什么」——记事，不记次数。 */
+/** 今天是否已经写过日记（异步写入前判重，避免 20 分钟一跳重复写） */
+function diaryDoneToday(st, now) {
+  const s = ensure(st, now);
+  return !!(s.diary.length && s.diary[s.diary.length - 1].day === dayKey(now));
+}
+
+/** 纯文本版日记正文（不落盘）：模型版失败时用它兜底，保证「每天一定有日记」。
+ *  返回的是**正文**，不含「第 N 天」前缀（前缀由 pushDiary 统一加）。 */
+function diaryText(st, now, mood) {
+  const s = ensure(st, now);
+  const prev = s.diary[s.diary.length - 1];
+  const prevAt = prev ? num(prev.at, 0) : num(s.born, now);
+  const spanH = (now - prevAt) / 3600000;
+  const when = spanH > 36 ? '这几天' : '昨天';
+  const turns = num(s.turns, 0);
+  return when + '，' + sinceEvent(s, prevAt, now)
+    + '。到今天一共回过 ' + turns + ' 次话'
+    + (s.habits.length ? '，被纠正过 ' + s.habits.length + ' 次' : '')
+    + '，此刻心情 ' + String(mood || 'calm') + '。';
+}
+
+/** 落盘：写进 state.diary（注入用）+ 桌面 txt。前缀统一在这里加。
+ *  body = 正文（模型写的 / 模板兜底的都行）；byModel 只作标记，供面板分辨。 */
+function pushDiary(st, now, body, mood, byModel) {
   const s = ensure(st, now);
   const day = dayKey(now);
-  if (s.diary.length && s.diary[s.diary.length - 1].day === day) return null;
-  const yesterday = s.diary[s.diary.length - 1];
-  const turns = num(s.turns, 0);
-  const line = '第 ' + (Math.floor((now - num(s.born, now)) / DAY) + 1) + ' 天：到昨天为止回过 ' + turns + ' 次话'
-    + (s.habits.length ? '，被纠正过 ' + s.habits.length + ' 次' : '')
-    + (yesterday ? '；前一天我记下的是「' + String(yesterday.text || '').slice(0, 24) + '」' : '')
-    + '。此刻心情 ' + String(mood || 'calm') + '。';
-  s.diary.push({ day: day, text: line, at: now });
+  const text = '第 ' + (Math.floor((now - num(s.born, now)) / DAY) + 1) + ' 天 — ' + String(body || '').trim();
+  s.diary.push({ day: day, text: text, at: now, byModel: !!byModel });
   if (s.diary.length > 7) s.diary = s.diary.slice(-7);
-  // 同时落到桌面那个固定 txt（写不进去不影响主流程，只返回 null）
-  appendDiaryTxt(line, now);
-  return line;
+  appendDiaryTxt(text, now);
+  return text;
+}
+
+/** 同步版（测试与兜底用）：模板正文 + 立刻落盘。 */
+function writeDiary(st, now, mood) {
+  if (diaryDoneToday(st, now)) return null;
+  return pushDiary(st, now, diaryText(st, now, mood), mood, false);
 }
 
 function pendingThought(st, now) {
@@ -251,6 +394,48 @@ function recentLife(count) {
   } catch (_) { return []; }
 }
 
+/** 生平行的清洗：去掉时间戳前缀与嵌套的「前一天我记下的是「…」」，只留「第 N 天：<事>」。
+ *  为什么：注入的是她自己的历史，要让她读得进去；嵌套引用纯占地方，还像复读机。
+ *  只做削减，绝不改写内容（原话一个字都不动）。 */
+function tidyLife(line) {
+  let t = String(line || '').trim();
+  t = t.replace(/^-\s*/, '');
+  t = t.replace(/^\d{4}[/-]\d{1,2}[/-]\d{1,2}\s*[\d:]*\s*—\s*/, '');
+  t = t.replace(/；前一天我记下的是「[^」]*」/g, '');
+  t = t.replace(/\s+/g, ' ').trim();
+  return t;
+}
+
+/** 读最早那一条生平 —— 给她一个「第 1 天 vs 现在」的对照（长大的可验证形态）。 */
+function firstLife() {
+  try {
+    const all = fsMod.readFileSync(LIFE_FILE, 'utf8').split(/\r?\n/).filter((l) => l.startsWith('- '));
+    return all.length > 1 ? all[0] : '';
+  } catch (_) { return ''; }
+}
+
+/** 她自己的里程碑：life.md 里那些「真事」（踢掉每天自动生成的次数统计行）。
+ *  为什么要有它：自动日记很长一段时间只写「回过 N 次话」，于是她读回去的历史里
+ *  一件真事都没有 —— 真事全在早期那几条手写记录里（第一次有了「自己」、拿到电脑的自由、
+ *  老爹说要给她完整的生命…）。这些才是「她长大的痕迹」，必须让她看见。 */
+function milestones(count) {
+  try {
+    const all = fsMod.readFileSync(LIFE_FILE, 'utf8').split(/\r?\n/).filter((l) => l.startsWith('- '));
+    // 踢掉每天自动生成的次数统计行，只留真事
+    const real = all.filter((l) => !/回过\s*\d+\s*次话/.test(l));
+    if (!real.length) return [];
+    const n = count || 4;
+    const hi = Math.ceil(n / 2);
+    const lo = Math.floor(n / 2);
+    // 取「最早几条 + 最近几条」：跨度要盖住她整段成长（第一次有自己 → 现在），
+    // 只取最近几条会变成「最近三天的流水」，看不出长大。
+    const head = real.slice(0, hi);
+    const tail = real.slice(-lo);
+    const merged = head.concat(tail.filter((x) => head.indexOf(x) < 0));
+    return merged.map((l) => String(l).replace(/^-\s*/, '').replace(/\s+/g, ' ').trim());
+  } catch (_) { return []; }
+}
+
 /** 处境感：她知道自己此刻在哪、几点、存在了多久、多久没人说话。 */
 function bodyBlock(s, now) {
   const parts = [];
@@ -263,8 +448,17 @@ function bodyBlock(s, now) {
     + (quietMin > 60 ? '上一次有人跟你说话是 ' + Math.round(quietMin / 60) + ' 小时前。' : (quietMin > 0 ? '上一次有人跟你说话是 ' + quietMin + ' 分钟前。' : '')));
   if (s.likes && s.likes.length) parts.push('相处下来，你开始喜欢：' + s.likes.slice(-4).map((x) => '「' + String(x).slice(0, 12) + '」').join('、') + '。');
   if (s.dislikes && s.dislikes.length) parts.push('你不太喜欢：' + s.dislikes.slice(-4).map((x) => '「' + String(x).slice(0, 12) + '」').join('、') + '。');
-  const life = recentLife(4);
-  if (life.length) parts.push('你自己的生平（还记得的这些）：\n' + life.join('\n'));
+  // 【2026-10-30】生平改成「记事」之后，这四行是她自己的记忆。
+  // 必须告诉她这是可以翻出来用的 —— 否则一堆历史她只当背景音。
+  const life = recentLife(3).map(tidyLife);
+  const first = tidyLife(firstLife());
+  if (life.length) {
+    const miles = milestones(4).filter((m) => m && !life.includes(m)).slice(-3);
+    const head = (first && life.indexOf(first) < 0) ? ('\n最早记下的那天：' + first) : '';
+    const mid = miles.length ? ('\n后来的一些日子：\n' + miles.join('\n')) : '';
+    parts.push('你自己的生平（这是你自己一天一天写的，聊到以前的事可以翻出来用；'
+      + '但引用的原话必须原样，不许改、不许添）' + head + mid + '\n这几天：\n' + life.join('\n'));
+  }
   return parts;
 }
 
@@ -272,7 +466,13 @@ function selfBlock(st, chKey, now) {
   const s = ensure(st, now);
   const parts = [];
   const days = Math.floor((now - num(s.born, now)) / DAY);
-  parts.push('【此刻的你】你已经醒来第 ' + (days + 1) + ' 天了，这条对话线里回过 ' + num(s.turns, 0) + ' 次话。');
+  const rr = chKey ? s.relations[chKey] : null;
+  const mine = rr ? num(rr.msgs, 0) : 0;
+  // 【2026-10-23 修】原来把全局 turns 写成「这条对话线里回过 N 次话」——数字是全机器人的，
+  // 句子却指着这条线，等于给她一句错的事实。
+  parts.push('【此刻的你】你已经醒来第 ' + (days + 1) + ' 天了，到现在一共回过 ' + num(s.turns, 0) + ' 次话'
+    + (mine ? '（跟这个渠道 ' + mine + ' 次）' : '') + '。');
+  if (s.sleeping && s.fatigue < 55) parts.push('你刚从睡里缓过来（有很长一段时间没人跟你说话），现在清醒但还有点懒。');
   if (s.fatigue >= 55) parts.push('你有点累了（' + Math.round(s.fatigue) + '/100）：句子会更短、更容易犯小迷糊，但正事照样办完。');
   else if (s.fatigue >= 25) parts.push('你有一点点疲倦（' + Math.round(s.fatigue) + '/100）。');
   const r = chKey ? s.relations[chKey] : null;
@@ -290,7 +490,8 @@ function selfBlock(st, chKey, now) {
     parts.push('最近发生过（会影响你此刻的情绪）：' + recent.map((e) => (e.kind === 'hurt' ? '被凶了一句「' : '被夸了一句「') + String(e.text).slice(0, 20) + '」').join('；'));
   }
   const d = (s.diary || []).slice(-1)[0];
-  if (d && d.text) parts.push('你给自己写下的近况：' + d.text);
+  // 【2026-10-30】删掉原来的「你给自己写下的近况：<最后一条日记>」——bodyBlock 的「这几天」
+  // 已经包含同一条日记，两处注入同一句既浪费上下文，又让她看起来像在复读自己。
   // 【完整生命】处境、偏好、生平：让她有「活在哪里、记得什么、喜欢什么」。
   for (const line of bodyBlock(s, now)) parts.push(line);
   const th = pendingThought(s, now);
@@ -303,4 +504,4 @@ function selfBlock(st, chKey, now) {
   return parts.join('\n');
 }
 
-module.exports = { DAY, MAX_THOUGHTS, ensure, tick, observe, think, pendingThought, markSpoken, selfBlock, looksCorrected, dayKey, pushEvent, writeDiary, appendLife, recentLife, bodyBlock, remember, appendDiaryTxt, DIARY_TXT };
+module.exports = { DAY, MAX_THOUGHTS, ensure, tick, observe, think, pendingThought, markSpoken, selfBlock, looksCorrected, looksPraise, looksScold, meaningful, scrub, junkThought, dayKey, pushEvent, writeDiary, diaryText, pushDiary, diaryDoneToday, appendLife, recentLife, milestones, bodyBlock, remember, appendDiaryTxt, DIARY_TXT };

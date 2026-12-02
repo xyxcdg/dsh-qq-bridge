@@ -1,11 +1,8 @@
 'use strict';
 const assert = require('assert');
-const fs = require('fs');
-const path = require('path');
 const { proactiveGate, acceptProactive, inQuietHours } = require('./proactive.cjs');
-const CFG_PATH = process.env.QQ_BOT_CONFIG || (fs.existsSync(path.join(__dirname, 'bridge.config.json')) ? path.join(__dirname, 'bridge.config.json') : path.join(__dirname, 'bridge.config.example.json'));
 // 测试测的是门控逻辑，不能依赖线上开关状态：线上 proactive.enabled 可能是 false，那会把每条断言压成 disabled。
-const RAW = require(CFG_PATH);
+const RAW = require('./bridge.config.json');
 const CFG = Object.assign({}, RAW, { proactive: Object.assign({ enabled: true, maxPerDay: 2, chance: 1, quietHours: [23, 8], minGapMs: 60 * 60 * 1000 }, RAW.proactive, { enabled: true }) }); // FORCED_ENABLED
 let pass = 0;
 const t = (n, fn) => { try { fn(); console.log('  [OK] ' + n); pass++; } catch (e) { console.log('  [FAIL] ' + n + ' :: ' + e.message); process.exitCode = 1; } };

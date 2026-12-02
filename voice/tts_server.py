@@ -14,8 +14,7 @@ for k in list(os.environ):
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-BASE = os.path.dirname(os.path.abspath(__file__))
-MODELS = os.environ.get("CHATTTS_MODELS", os.path.join(BASE, "models", "chattts"))
+MODELS = os.environ.get("CHATTTS_MODELS", os.path.join(os.path.dirname(os.path.abspath(__file__)), "models", "chattts"))
 PORT = int(os.environ.get("CHATTTS_PORT", "8571"))
 SEED = int(os.environ.get("CHATTTS_SEED", "42"))
 

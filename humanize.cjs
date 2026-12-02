@@ -41,6 +41,10 @@ function clampInt(v, lo, hi, def) {
 }
 
 /** 结构化内容：编号/项目符号列表、表格 —— 这类必须整段发，不许拆。 */
+// 名单/学号行：「A2611 张伟」「2026 张三」「A26xx-李四」这类，行首是编号。
+// 原判据只认 - * 1. (1) 一、 A. 这几种，认不出学号+姓名 —— 实测会把 4 人名单拆成 4 条。
+const LISTY_CODE_RE = /^\s*[A-Za-z]{0,4}\d{2,}[A-Za-z0-9]*[\s、.．:：\-—]/;
+
 function isStructured(text) {
   const lines = String(text || '').split(/\r?\n/).filter((l) => l.trim());
   if (lines.length < 2) return false;
@@ -48,6 +52,11 @@ function isStructured(text) {
     /^\s*(?:[-*•·]|\d+[.、)]|[（(]\d+[）)]|[一二三四五六七八九十]+[、.]|[A-Za-z][.、)])\s*/.test(l)
   ).length;
   if (listy >= 2) return true;
+  // 学号/编号开头的一行一个
+  if (lines.filter((l) => LISTY_CODE_RE.test(l)).length >= 2) return true;
+  // 短行列表：3 行以上、每行都不超过 24 字、且没有句末标点 —— 这种就是名单/清单，拆了没法抄
+  const shortRows = lines.length >= 3 && lines.every((l) => l.trim().length <= 24 && !/[。！？!?]/.test(l));
+  if (shortRows) return true;
   // 表格：至少一行里有两根竖线以上
   if (lines.some((l) => (l.match(/\|/g) || []).length >= 2)) return true;
   return false;

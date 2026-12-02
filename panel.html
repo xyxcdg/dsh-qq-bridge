@@ -30,6 +30,10 @@ button:hover{background:#273344}button.primary{background:#1d4ed8;border-color:#
 <main>
 <section class="card"><h2>账号与会话</h2><div class="kv" id="kv"></div><table id="chan"><thead><tr><th>渠道</th><th>会话</th><th>累计 tokens</th></tr></thead><tbody></tbody></table>
 <div class="row"><button id="btnRestart">重启桥接</button><button id="btnHeal">跑一次自愈</button><button id="btnNotify">全渠道通知</button></div></section>
+<section class="card"><h2>身体七维</h2><div class="kv" id="bodykv"></div><div class="row" style="margin-top:8px"><span class="pill" id="bodyLinePill">—</span></div></section>
+<section class="card"><h2>关系七维</h2><table id="relTbl"><thead><tr><th>渠道</th><th>互惠</th><th>熟悉</th><th>信任</th><th>边界</th><th>在意</th><th>分量</th><th>依恋</th><th>距上次</th></tr></thead><tbody></tbody></table></section>
+<section class="card"><h2>成长 / 她自己</h2><div class="kv" id="growkv"></div><h2 style="margin-top:12px">当前最挂心的事</h2><pre id="activeGoal"></pre><h2 style="margin-top:12px">最近想开口的理由</h2><pre id="urgeReasons"></pre></section>
+<section class="card"><h2>抖音自动活动</h2><div class="kv" id="douyinkv"></div><div class="row"><button id="btnDouyinLogin">登录态检查</button><button id="btnDouyinBrowse">刷一条视频</button><button id="btnDouyinProfile">改简介</button></div></section>
 <section class="card"><h2>她 / 它此刻的状态</h2><div class="kv" id="selfkv"></div><h2 style="margin-top:12px">心里挂着的事</h2><pre id="thoughts"></pre><h2 style="margin-top:12px">出过的岔子</h2><pre id="habits"></pre></section>
 <section class="card"><h2>配置（改完需要重启桥接才生效）</h2><form id="cfg">
 <label>触发词 <input name="triggerWord" style="width:120px"></label>
@@ -41,43 +45,55 @@ button:hover{background:#273344}button.primary{background:#1d4ed8;border-color:#
 <label>心情引擎 <input name="personaMoodEnabled" type="checkbox"></label>
 <label>语音 <input name="voiceEnabled" type="checkbox"></label>
 <label>称呼·老爹 <input name="addrMaster" style="width:100px"></label>
-<label>称呼·其他人 <input name="addrDefault" style="width:100px"></label>
-<div class="row"><button class="primary" id="btnSave" type="button">保存配置</button><button id="btnReload" type="button">重新读取</button></div>
+<label>称呼·默认 <input name="addrDefault" style="width:100px"></label>
+<div class="row"><button id="btnSave">保存</button><button id="btnReload">重读</button></div>
 </form></section>
-<section class="card"><h2>桥接日志（尾 40 行）</h2><pre id="logBridge"></pre></section>
-<section class="card"><h2>自愈日志（尾 20 行）</h2><pre id="logHeal"></pre></section>
-<section class="card"><h2>NapCat 日志（尾 20 行）</h2><pre id="logNc"></pre></section>
+<section class="card"><h2>日志</h2><pre id="logBridge" style="max-height:140px"></pre><h2 style="margin-top:12px">自愈日志</h2><pre id="logHeal" style="max-height:140px"></pre><h2 style="margin-top:12px">NapCat 日志</h2><pre id="logNc" style="max-height:140px"></pre></section>
 </main>
-<div class="toast" id="toast"></div>
 <script>
-const H={"X-QQBot":"1"};
-function fmt(n){return n==null?"—":String(n)}
-async function j(u,o){const r=await fetch(u,Object.assign({headers:H},o||{}));if(!r.ok)throw new Error(u+" "+r.status);return r.json()}
-function toast(t){const el=document.getElementById("toast");el.textContent=t;el.classList.add("show");setTimeout(()=>el.classList.remove("show"),2200)}
-async function load(){
-  const s=await j("/api/status");
-  document.getElementById("acct").textContent="账号 "+(s.account.online?s.account.nickname+"("+s.account.userId+")":"离线/不可达");
-  document.getElementById("acct").className="pill "+(s.account.online?"ok":"bad");
-  document.getElementById("brg").textContent="桥接 "+(s.bridge.pid?"pid "+s.bridge.pid:"无");
-  document.getElementById("brg").className="pill "+(s.bridge.connected?"ok":"bad");
-  document.getElementById("napc").textContent="NapCat "+(s.ports.onebot?"3001 在":"3001 无")+" / "+(s.ports.webui?"6099 在":"6099 无");
-  document.getElementById("napc").className="pill "+(s.ports.onebot&&s.ports.webui?"ok":"bad");
-  document.getElementById("age").textContent="心跳 "+(s.bridge.ageSec==null?"—":s.bridge.ageSec+" 秒前");
-  document.getElementById("age").className="pill "+((s.bridge.ageSec!=null&&s.bridge.ageSec<90)?"ok":"warn");
-  document.getElementById("stamp").textContent=new Date(s.now).toLocaleString();
-  const kv=document.getElementById("kv");kv.innerHTML="";
-  [["会话锁",s.bridge.sessionLocked?"已启用":"关闭"],["渠道绑定",Object.keys(s.bridge.sessions||{}).length+" 个"],["任务计数",s.bridge.tasks],["NapCat pid",s.napcatPid||"—"]].forEach(([k,v])=>{const b=document.createElement("b");b.textContent=k;const d=document.createElement("span");d.textContent=v;kv.append(b,d)});
-  const tb=document.querySelector("#chan tbody");tb.innerHTML="";
-  const sess=s.bridge.sessions||{},use=s.bridge.usage||{};
-  Object.keys(sess).forEach(k=>{const tr=document.createElement("tr");tr.innerHTML="<td>"+k+"</td><td style=\"font-size:11px;color:#8b98a5\">"+sess[k]+"</td><td>"+(use[k]||0)+"</td>";tb.append(tr)});
-  const sk=document.getElementById("selfkv");sk.innerHTML="";
-  const S=s.self||{};
-  [["第几天",S.day],["回过话",S.turns],["疲惫",S.fatigue],["心情",S.mood],["在意",S.attention]].forEach(([k,v])=>{const b=document.createElement("b");b.textContent=k;const d=document.createElement("span");d.textContent=fmt(v);sk.append(b,d)});
-  document.getElementById("thoughts").textContent=(S.thoughts&&S.thoughts.length)?S.thoughts.join("\n"):"（没有）";
-  document.getElementById("habits").textContent=(S.habits&&S.habits.length)?S.habits.join("\n"):"（没有）";
-  document.getElementById("logBridge").textContent=(s.logs.bridge||[]).join("\n");
-  document.getElementById("logHeal").textContent=(s.logs.selfheal||[]).join("\n");
-  document.getElementById("logNc").textContent=(s.logs.napcat||[]).join("\n");
+const H={'Content-Type':'application/json','X-QQBot':'1'};
+async function j(url,opts){const r=await fetch(url.startsWith('/')?url:'/api/status',opts);if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}
+function fmt(x){if(x==null||x==='')return'—';return String(x)}
+async function load(){const s=await j('/api/status');
+document.getElementById("acct").textContent='账号 '+((s.account&&s.account.userId)||'—');document.getElementById("acct").className='pill '+(s.account&&s.account.online?'ok':'bad');
+document.getElementById("brg").textContent='桥接 '+(s.bridge&&s.bridge.pid?String(s.bridge.pid):'—');document.getElementById("brg").className='pill '+(s.bridge&&s.bridge.connected?'ok':'bad');
+document.getElementById("napc").textContent='NapCat '+(s.napcatPid||'—');document.getElementById("napc").className='pill '+(s.ports&&s.ports.onebot?'ok':'bad');
+document.getElementById("age").textContent='心跳 '+(s.bridge&&s.bridge.ageSec?Math.round(s.bridge.ageSec/60)+'m':'—');
+document.getElementById("age").className='pill '+(s.bridge&&s.bridge.ageSec!=null&&s.bridge.ageSec<90?'ok':'warn');
+document.getElementById("stamp").textContent=new Date(s.now).toLocaleString();
+const kv=document.getElementById("kv");kv.innerHTML="";
+[["会话锁",s.bridge.sessionLocked?"已启用":"关闭"],["渠道绑定",Object.keys(s.bridge.sessions||{}).length+" 个"],["任务计数",s.bridge.tasks],["NapCat pid",s.napcatPid||"—"]].forEach(([k,v])=>{const b=document.createElement("b");b.textContent=k;const d=document.createElement("span");d.textContent=v;kv.append(b,d)});
+const tb=document.querySelector("#chan tbody");tb.innerHTML="";
+const sess=s.bridge.sessions||{},use=s.bridge.usage||{};
+Object.keys(sess).forEach(k=>{const tr=document.createElement("tr");tr.innerHTML="<td>"+k+"</td><td style=\"font-size:11px;color:#8b98a5\">"+sess[k]+"</td><td>"+(use[k]||0)+"</td>";tb.append(tr)});
+
+const bk=document.getElementById("bodykv");bk.innerHTML="";
+const B=s.body||{};
+[["困",B.sleepy],["饿",B.hungry],["冷",B.cold],["热",B.hot],["病",B.sick],["压力",B.pressure],["好奇",B.curious]].forEach(([k,v])=>{const b=document.createElement("b");b.textContent=k;const d=document.createElement("span");d.textContent=fmt(v);bk.append(b,d)});
+document.getElementById("bodyLinePill").textContent=(s.innerLife&&s.innerLife.bodyLine)||"状态还行";
+
+const rt=document.querySelector("#relTbl tbody");rt.innerHTML="";
+const rs=(s.innerLife&&s.innerLife.relationSummary)||{};
+Object.keys(rs).forEach(k=>{const r=rs[k];const tr=document.createElement("tr");tr.innerHTML="<td>"+k+"</td><td>"+fmt(r.dims.reciprocity)+"</td><td>"+fmt(r.dims.familiarity)+"</td><td>"+fmt(r.dims.trust)+"</td><td>"+fmt(r.dims.boundary)+"</td><td>"+fmt(r.dims.caring)+"</td><td>"+fmt(r.dims.weight)+"</td><td>"+fmt(r.dims.attachment)+"</td><td>"+(r.daysSince!=null?r.daysSince+" 天":"—")+"</td>";rt.append(tr)});
+
+const gk=document.getElementById("growkv");gk.innerHTML="";
+const G=s.growth||{};
+[["累计回复",G.stats?G.stats.lines:"—"],["学过口癖",G.stats?G.stats.learned:"—"],["口癖数",(G.quirks&&G.quirks.length)||0],["活跃目标",(G.goals&&G.goals.filter(x=>x&&!x.doneAt&&!x.expiredAt).length)||0]].forEach(([k,v])=>{const b=document.createElement("b");b.textContent=k;const d=document.createElement("span");d.textContent=fmt(v);gk.append(b,d)});
+document.getElementById("activeGoal").textContent=(s.innerLife&&s.innerLife.activeGoal&&s.innerLife.activeGoal.text)?s.innerLife.activeGoal.text:"（没有）";
+document.getElementById("urgeReasons").textContent=(s.innerLife&&s.innerLife.urge&&s.innerLife.urge.dmReasons&&s.innerLife.urge.dmReasons.length)?s.innerLife.urge.dmReasons.join("\n"):"（没有）";
+
+const dk=document.getElementById("douyinkv");dk.innerHTML="";
+const D=s.douyin||{};
+[["分享链接缓存",D.cacheSize||0],["CDP 端口",D.cdpPort||"—"],["已刷视频",D.totalVideosScrolled||0],["已回复评论",D.totalCommentsReplied||0],["已发布作品",D.totalWorksPublished||0]].forEach(([k,v])=>{const b=document.createElement("b");b.textContent=k;const d=document.createElement("span");d.textContent=fmt(v);dk.append(b,d)});
+
+const sk=document.getElementById("selfkv");sk.innerHTML="";
+const S=s.self||{};
+[["第几天",S.day],["回过话",S.turns],["疲惫",S.fatigue],["心情",S.mood],["在意",S.attention]].forEach(([k,v])=>{const b=document.createElement("b");b.textContent=k;const d=document.createElement("span");d.textContent=fmt(v);sk.append(b,d)});
+document.getElementById("thoughts").textContent=(S.thoughts&&S.thoughts.length)?S.thoughts.map(t=>t.text).join("\n"):"（没有）";
+document.getElementById("habits").textContent=(S.habits&&S.habits.length)?S.habits.join("\n"):"（没有）";
+document.getElementById("logBridge").textContent=(s.logs.bridge||[]).join("\n");
+document.getElementById("logHeal").textContent=(s.logs.selfheal||[]).join("\n");
+document.getElementById("logNc").textContent=(s.logs.napcat||[]).join("\n");
 }
 async function loadCfg(){
   const c=await j("/api/config");const f=document.getElementById("cfg");
@@ -104,5 +120,8 @@ document.getElementById("btnReload").onclick=()=>loadCfg().catch(e=>toast("读�
 document.getElementById("btnRestart").onclick=()=>act("restart-bridge");
 document.getElementById("btnHeal").onclick=()=>act("run-selfheal");
 document.getElementById("btnNotify").onclick=()=>act("notify-all");
+document.getElementById("btnDouyinLogin").onclick=()=>act("douyin-login");
+document.getElementById("btnDouyinBrowse").onclick=()=>act("douyin-browse");
+document.getElementById("btnDouyinProfile").onclick=()=>act("douyin-profile");
 loadCfg().catch(()=>{});load().catch(e=>toast("加载失败: "+e.message));setInterval(()=>load().catch(()=>{}),5000);
 </script></body></html>

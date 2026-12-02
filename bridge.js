@@ -21,31 +21,61 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const WebSocket = require('ws');
+// 【2026-10-24】小模型前置层：纯寒暄交给本地/便宜小模型，不惊动大模型。
+const SMALL = require('./plugins/smallmodel');
+// 【2026-10-24 老爹要求「日常聊天用本地模型，重度思考/干活走 API」】
+// 判据与调用都在 localchat.cjs（单测 test-localchat.cjs 钉着边界）。
+const LOCAL = require('./plugins/localchat');
+// 【2026-10-24 老爹要求「记忆一样、意识一样」】本地闲聊也要带着她的人设卡、她记得的事、此刻的自己。
+const MB = require('./plugins/memorybrief');
 // 【2026-10-19】说话方式：切成「一句一句」还是「一条汇总」，逻辑抽出去单独测。
-const { planBubbles, pickRandom } = require('./humanize.cjs');
+// 【2026-10-30 统一】说话链路收成一个插件：plugins/speech（配置/排版/节奏/门/身份块/在场）。
+const SPEECH = require('./plugins/speech');
+// 【2026-11-09 老爹要求「读取历史记录（派发给小模型辅助）」】群历史读取/格式化/本地小模型压缩。
+const GH = require('./plugins/grouphist');
 // 【2026-10-19】主动搭话的门：安静够久、今天没超次数、不是深夜、不忙 —— 才轮到模型决定说什么。
-const { proactiveGate, acceptProactive } = require('./proactive.cjs');
+const { proactiveGate, acceptProactive } = require('./plugins/proactive');
+// 【2026-10-24 老爹要求「看氛围」】群/私聊两套气氛判据都是纯函数，单独一个模块好单测。
+const ATM = require('./plugins/atmosphere');
+// 【2026-10-24 老爹要求「要让她养成自己」】她自己的说话习惯、自己的小目标、自己想开口的理由。
+const GROW = require('./plugins/grow');
+// 【2026-10-24 老爹要求「活人感不够，她要认清自己是住在虚拟世界的活人」】
+// 身份块 + 在场 + AI 味门（纯函数，可单测）。
+
 // 【2026-10-19】语音：本地合成（edge-tts 神经语音，失败退 Windows SAPI），发 [CQ:record]。
-const { synthVoice } = require('./voice.cjs');
+const { synthVoice } = require('./plugins/voice');
 // 【2026-10-22 老爹要求「听得懂语音」】QQ 语音 -> 文字（百炼 qwen3-asr-flash）。
-const ASR = require('./asr.cjs');
+const ASR = require('./plugins/asr');
 // 【2026-10-22 老爹要求「像女儿、有点小脾气」】心情引擎：被夸/被凶/被敷衍/久没理 都会改变语气。
 // 它只决定「怎么说」，绝不参与任何数据的生成（单测 test-mood.mjs 钉着边界）。
-const MOOD = require('./mood.cjs');
+const MOOD = require('./plugins/mood');
 // 【2026-10-22】自我状态：连续性（第几天/上次谁说话）、关系、未了心事、注意力、自我认知、疲惫。
 // 它只影响语气与主动性，绝不参与事实生成（单测 test-self.cjs 钉着边界）。
-const SELF = require('./self.cjs');
+const SELF = require('./plugins/self');
+// 【2026-10-30 老爹要求「日记里没有真人感」】身体：困/饿/冷/热/病/压力/好奇。
+// 真实读数优先（senses 的电量/CPU/内存/前台窗口 + 钟点 + 上一顿），拿不到就明标「推断」；
+// 只影响语气，块里写死了「不许因为不舒服就少给一个数字、换一个名字、改一个路径」（单测 test-body.cjs 钉着）。
+const BODY = require('./plugins/body');
+// 【2026-10-30 老爹要求「群聊状态里加互惠/熟悉/信任/边界/在意/分量/依恋」】关系七维。
+// 判据全部来自可观察行为（求助被满足/说谢谢/被纠正/被越界使唤/久不理/久别重逢），只影响语气与距离。
+const REL = require('./plugins/relation');
+// 【2026-10-30 养成自己】自主内核：身体/关系/成长三维自动推进，她自己「活」的痕迹落进 state.innerLife。
+const INNER = require('./plugins/innerlife');
 
 // 【2026-10-23 五官】眼（本地视觉模型看屏幕）、身体（电量/内存/CPU/前台窗口）、多模型探测。
 // 全部可失败：拿不到就不注入，提示词里绝不写假数据。
-const SENSES = require('./senses.cjs');
-// 五官可关：无桌面会话的环境（CI、无头服务器）截图/探身体会白等超时，配 senses.enabled=false 或 QQ_BOT_SENSES=0。
-// 注意：CFG 在下面才定义，这里只能用函数延后读取（写成顶层常量会 TDZ 崩在启动阶段）。
-function sensesOn() {
-  return process.env.QQ_BOT_SENSES !== '0' && !(CFG.senses && CFG.senses.enabled === false);
-}
+const SENSES = require('./plugins/senses');
+const BROWSE = require('./plugins/browse'); // 【2026-10-23】闲着上网看看（桥接直接抓公开源，零模型开销）
+// 【2026-10-25 老爹要求「消息梳理等等全部交给小模型」】群消息梳理＝纯整理活：
+// 本地 7B 分块读留档、归并成要点，云端 0 token。见 activity/digest.cjs。
+const DIGEST = require('./plugins/digest');
+// 【2026-10-25 老爹要求「历史切块、逐块摘要再合成」】会话换代时把旧会话交给本地模型：
+// 切块 → 每块只做 JSON 摘录 → 代码合并（合成不经过模型，永不引入原文没有的东西）。
+// 为什么异步：本地生成 19~36 tok/s，一段 10 万 tokens 的会话要 3 分钟以上，同步会把回复卡死。
+const CONV = require('./plugins/convsummary');
+// 【2026-10-30 老爹要求「她的日记也要有灵魂」】日记交给模型写（每天一次），失败回落模板。
+const DIARY = require('./plugins/diary');
 async function refreshBody() {
-  if (!sensesOn()) return;
   try {
     const body = await SENSES.body();
     if (body && body.ok) {
@@ -56,8 +86,31 @@ async function refreshBody() {
     }
   } catch (e) { warn('身体感知失败: ' + (e && e.message)); }
 }
+// 【2026-10-30 身体七维】把「桥接手里握着的真实信号」整理成 body.cjs 要的 ctx。
+// 只给得到的：senses 的读数是 30 分钟内缓存（refreshBody 每 2 个 tick 刷一次），
+// 拿不到就不传 —— body.cjs 会把对应维度标成「推断」而不是编一个数出来。
+function bodyCtx(now) {
+  const p = state.perception || {};
+  const per = p.body && p.body.ok && (now - Number(p.bodyAt || 0) < 30 * 60 * 1000) ? p.body : null;
+  const th = (state.self && state.self.thoughts) || [];
+  return {
+    senses: per,
+    fatigue: Number((state.self || {}).fatigue || 0),
+    lastSeen: Number((state.self || {}).lastSeen || 0),
+    sleeping: Boolean((state.self || {}).sleeping),
+    // 「好奇」的真实依据：她心里还挂着几个没问透的问题（自检出来的，不编）。
+    questions: th.filter((t) => t && t.kind === 'curiosity' && !t.spoken).length,
+    web: p.lastWeb ? { text: p.lastWeb, at: Number(p.lastWebAt || 0) } : null,
+    ateAt: Number((state.body || {}).lastAteAt || 0),
+  };
+}
+// 唯一写入口：推进身体七维。失败只记日志 —— 它只影响语气，坏了不该影响回话。
+function tickBody(now) {
+  try { state.body = BODY.tick(state.body, now || Date.now(), bodyCtx(now || Date.now())); }
+  catch (e) { warn('身体状态推进失败: ' + (e && e.message)); }
+  return state.body;
+}
 async function lookOnce(why) {
-  if (!sensesOn()) return;
   try {
     const r = await SENSES.look();
     if (r && r.ok) {
@@ -69,6 +122,116 @@ async function lookOnce(why) {
     } else { warn('看屏幕失败: ' + (r && r.error)); }
   } catch (e) { warn('看屏幕异常: ' + (e && e.message)); }
 }
+// 【2026-10-23 老爹要求「平常没事就去互联网看看或者玩玩」】
+// 桥接自己抓一条公开见闻（一言 / 热搜 / 随机维基），只把一句话写进「你上一次看见的」，
+// 不额外调用模型、不把网页塞进上下文；失败只记日志，绝不编造。
+async function browseWebOnce(why) {
+  try {
+    const r = await BROWSE.browseOnce();
+    if (!r || !r.ok) return warn('上网没看成: ' + (r && r.error));
+    state.perception = state.perception || {};
+    const text = '（网上·' + (r.source || '') + '）' + r.text;
+    // 【2026-10-23 老爹要求】看过什么只留在她自己的本子里，**不进对话提示词**：
+    // 聊天时不该提「我学了/我看了什么」，除非对方问。
+    state.perception = state.perception || {};
+    state.perception.lastWeb = text;
+    state.perception.lastWebAt = Date.now();
+    saveState(state);
+    appendNotes('见闻', text);
+    info('我在网上看到（' + (why || '') + '）：' + text.slice(0, 100));
+  } catch (e) { warn('上网异常: ' + (e && e.message)); }
+}
+
+// 【2026-10-23】她自己的本子：网上看到什么、自己查到的什么，都写这里。
+// 纪律：只追加、不外发、不注入对话提示词 —— 学习和展示分开。
+function appendNotes(kind, text) {
+  try {
+    const f = path.join(BASE, 'memory', 'notes.md');
+    const stamp = new Date().toISOString().replace('T', ' ').slice(0, 16);
+    const line = '- [' + stamp + '] ' + (kind ? '（' + kind + '）' : '') + String(text || '').replace(/\s+/g, ' ').slice(0, 300) + '\n';
+    if (!fs.existsSync(f)) fs.writeFileSync(f, '# 大肥鱼自己的本子\n\n（她自己看来的、查到的、想通的，都在这里。只给她自己看。）\n\n', 'utf8');
+    fs.appendFileSync(f, line, 'utf8');
+    return true;
+  } catch (e) { warn('写笔记失败: ' + (e && e.message)); return false; }
+}
+
+// 【2026-10-23 老爹要求「给她学习的能力」】没人看着时，让她自己挑一个问题去查、去想、记下来。
+// 用一次性会话（不污染任何渠道历史），低频（每 12 tick ≈4 小时），只在 9-23 点。
+// 硬约束：只读查询、只写自己的 notes.md、不发给任何人、聊天里不许提。
+async function learnOnce() {
+  if (learning) return;
+  learning = true;
+  try {
+    const lc = learningCfgNow();
+    const focus = lc.focus;
+    const prompt = [
+      '【自主学习·没人看着的时候，不是任务】',
+      '你现在闲着。挑一个你自己真的好奇的小问题去弄明白——AI、大模型、编程、数学、物理、生物、某种动物怎么过冬、某种乐器的发声原理、历史里的某件事，随便你，喜欢什么就查什么。',
+      '（老爹 2026-10-23 原话：学什么随你，我无所谓。' + (focus ? '不过 AI 与计算机是你最顺手的方向：' + focus + '。' : '') + '）',
+      '可以用这些不要密钥的地址查资料（只读请求，加 -UseBasicParsing）：',
+      '  https://export.arxiv.org/api/query?search_query=all:<关键词>&max_results=3   （arXiv 论文标题与摘要）',
+      '  https://api.github.com/search/repositories?q=topic:llm&sort=stars&per_page=5 （热门开源项目）',
+      '  https://www.solidot.org/index.rss                                            （科技新闻标题）',
+      '  https://sspai.com/feed                                                      （数码/效率/生活）',
+      '  （本机连不上维基百科，别在那儿耗时间；要查概念就试试 zh.wikipedia 之外的来源，或直接用你已经知道的追问细节）',
+      '查到后，把「问题 → 三行要点 → 你自己的一句话看法」追加写进这个文件：',
+      '  ' + path.join(BASE, 'memory', 'notes.md'),
+      '（用 pwsh 的 Add-Content -Encoding utf8，一行一条，不要覆盖原文件。）',
+      '规矩：只读，不要改系统、不要装东西；写不进去就算了；查不到就换一个词，还查不到就跳过。',
+      '不要发给任何人，也不要在聊天里提起你学了什么。做完只回这几个字：记下了。'].join('\n');
+    const out = String(await runOnce(prompt, 180000) || '').trim().slice(0, 60);
+    // 【2026-10-23 面板】面板要能回答「上一次真的学了是什么时候」，所以成功一次就落盘时间戳。
+    state.perception = state.perception || {};
+    state.perception.lastLearnAt = Date.now();
+    saveState(state);
+    info('自主学习结束（' + (out || '无输出') + '）');
+  } catch (e) { warn('自主学习异常: ' + (e && e.message)); } finally { learning = false; }
+}
+let learning = false;
+
+// 【2026-10-23 面板】学与看的调度参数全部来自配置（缺省值与原来硬编码一致），
+// 这样面板既能显示「多久一次」，也能改它；运行中读的是启动时那份 CFG，改完重启桥接生效。
+// 写成函数而不是常量：CFG 在文件后面才定义，常量会在 TDZ 里炸（同类坑已踩过一次）。
+function learningCfgNow() {
+  const raw = (CFG && CFG.learning) || {};
+  return {
+    enabled: raw.enabled !== false,
+    everyTicks: Math.max(1, Number(raw.everyTicks) || 12),
+    fromHour: Number.isFinite(Number(raw.fromHour)) ? Number(raw.fromHour) : 9,
+    toHour: Number.isFinite(Number(raw.toHour)) ? Number(raw.toHour) : 23,
+    // 【2026-10-23 老爹要求】学什么随她喜欢（AI 是最顺手的方向，但不是限定）
+    focus: String(raw.focus || 'AI、大模型、编程与计算机'),
+    allowOther: raw.allowOtherInterests !== false,
+  };
+}
+
+function browseCfgNow() {
+  const raw = (CFG && CFG.browse) || {};
+  return {
+    enabled: raw.enabled !== false,
+    everyTicks: Math.max(1, Number(raw.everyTicks) || 3),
+    fromHour: Number.isFinite(Number(raw.fromHour)) ? Number(raw.fromHour) : 7,
+    toHour: Number.isFinite(Number(raw.toHour)) ? Number(raw.toHour) : 24,
+  };
+}
+
+function inHourWindow(hour, from, to) {
+  if (from === to) return true;
+  return from < to ? hour >= from && hour < to : hour >= from || hour < to;
+}
+
+// 【2026-10-24】主动开口的「她自己的材料」：今天在网上看到的一句（8 小时内才算新鲜）。
+// 只给一句、并明说别照念 —— 直接念条目就变成播报了。
+function selfMaterial() {
+  const p = (state && state.perception) || {};
+  const now = Date.now();
+  const out = [];
+  if (p.lastWeb && now - Number(p.lastWebAt || 0) < 8 * 3600000) {
+    out.push('【你今天在网上看到的（可以当成自己的见闻随口提一句，别照念）】' + String(p.lastWeb).slice(0, 120));
+  }
+  return out.join('\n');
+}
+
 function sensesBlock(now) {
   const p = (state && state.perception) || {};
   const out = [];
@@ -90,24 +253,74 @@ function sensesBlock(now) {
   return out.join('\n');
 }
 
-const BASE = __dirname;
-// 配置文件默认与 bridge.js 同目录；可用 QQ_BOT_CONFIG 指定别处。
-const CFG_PATH = process.env.QQ_BOT_CONFIG || path.join(BASE, 'bridge.config.json');
-let CFG;
-try {
-  CFG = JSON.parse(fs.readFileSync(CFG_PATH, 'utf8'));
-} catch (e) {
-  console.error('读不到配置：' + CFG_PATH + '（' + (e && e.message) + '）');
-  console.error('先复制 bridge.config.example.json 为 bridge.config.json 再改。');
-  process.exit(1);
-}
-// 白名单统一成字符串：配置里写成数字也能用（运行时的 id 都是字符串）。
-for (const k of ['allowedGroups', 'allowedPrivateUsers', 'activityGroups', 'openTriggerGroups']) {
-  CFG[k] = (CFG[k] || []).map(String);
+// 【2026-10-25】换代纪要：上一次会话（已移进回收区）由本地模型整理成「最近原话/要办的事/事实/未解决」。
+// 【2026-12-02】注入有效期改可配（convTtlHours，默认 72h）：纪要只需撑到新会话真的读到它，
+// 太长会把 30 分钟前的事当现状；到点自动不再注入。
+function convBlock(chKey, now) {
+  const c = (state.convSummaries || {})[chKey];
+  if (!c || !c.summary) return '';
+  const ttlH = Number((CFG.sessionRecycle || {}).convTtlHours) > 0 ? Number(CFG.sessionRecycle.convTtlHours) : 72;
+  const ageH = (now - Number(c.at || 0)) / 3600000;
+  if (ageH > ttlH) return '';
+  return '【上次这段对话（开头几句是逐字原话，后面是你自己整理的纪要；讲细节要以工具查到的为准）】\n'
+    + String(c.summary).replace(/\s+/g, ' ').slice(0, 700);
 }
 
+// 【2026-10-25】她不必重读群消息全文：每轮只带一小段「最近梳理过的要点」。
+// 人名/数字/时间原样来自留档（模型只做归并），细节仍以原话为准。
+function digestBlock(now) {
+  const ds = (state && state.digests) || {};
+  const rows = [];
+  for (const g of Object.keys(ds)) {
+    const d = ds[g] || {};
+    const ageH = (now - Number(d.at || 0)) / 3600000;
+    if (!d.summary || ageH > 36) continue;   // 超过一天半就不带了，别拿旧话题当现状
+    rows.push('群 ' + g + '（' + d.date + '，' + Math.max(0, Math.round(ageH)) + ' 小时前梳理）：' + String(d.summary).replace(/\s+/g, ' ').slice(0, 220));
+  }
+  if (!rows.length) return '';
+  return '【你梳理过的群消息（要点，不是原话；讲细节时以原话/留档为准，别照念）】\n' + rows.slice(0, 2).join('\n');
+}
+
+// 【2026-10-25】每日消息梳理：22 点后（或面板点「现在梳理」）把当天留档的群消息交给本地模型整理。
+// 纪律：只读留档、只写 digests/ 与 state.digests；失败只记日志，绝不编造要点。
+// 【2026-10-27 修复】加 optDay：允许补跑「昨天」的账（跨午夜启动时今天还没消息，硬跑今天必空）。
+async function digestToday(force, optDay) {
+  const groups = Array.isArray(CFG.activityGroups) ? CFG.activityGroups : [];
+  if (!groups.length) return;
+  const today = optDay || new Date().toLocaleDateString('sv-SE');   // 本地 YYYY-MM-DD
+  state.digests = state.digests || {};
+  // 【2026-10-25】「今天试过了」和「今天梳理出了结果」是两件事：某群当天没消息时不可能有结果，
+  // 只按 digests 判重会让它每个 tick 都重试一遍（22-24 点 6 次、每次刷一行日志）。
+  // 记一个 digestTried，试过就不再试；面板手动触发（force）仍然可以重跑。
+  state.digestTried = state.digestTried || {};
+  for (const g of groups) {
+    const prev = state.digests[g] || {};
+    if (!force && (prev.date === today || state.digestTried[g] === today)) continue;
+    try {
+      const r = await DIGEST.digest({ group: String(g), from: today, to: today });
+      state.digestTried[g] = today; saveState(state);
+      if (!r.ok) { info('消息梳理跳过（群 ' + g + '）: ' + r.error); continue; }
+      const outDir = path.join(BASE, 'activity', 'digests');
+      fs.mkdirSync(outDir, { recursive: true });
+      const base = path.join(outDir, String(g) + '-' + today);
+      fs.writeFileSync(base + '.md', r.md, 'utf8');
+      fs.writeFileSync(base + '.json', JSON.stringify({ meta: r.meta, summary: r.summary }, null, 2), 'utf8');
+      state.digests[g] = { date: today, at: Date.now(), summary: r.summary, messages: r.meta.messages, file: base + '.md' };
+      saveState(state);
+      info('消息梳理完成（群 ' + g + '，' + r.meta.messages + ' 条 / ' + r.meta.chunks + ' 块；本地 ' +
+        (r.meta.usedLocalTokens.in + '+' + r.meta.usedLocalTokens.out) + ' tokens，云端 0）');
+    } catch (e) { warn('消息梳理失败（群 ' + g + '）: ' + (e && e.message)); }
+  }
+}
+
+const BASE = __dirname;
+const CFG = JSON.parse(fs.readFileSync(path.join(BASE, 'bridge.config.json'), 'utf8'));
+SPEECH.configure(CFG); // 说话插件装配（chatStyle.speech 优先，旧键兜底）
+// 【2026-11-03 自由时间】她自己的时间：想在电脑上做什么就做什么（安全在环境层，见 freedom.cjs 头注释）
+const FREEDOM = require(path.join(BASE, 'plugins', 'freedom'));
+
 // 【2026-10-09 实测修复】机器人的会话存在一个**独立根**里，由
-//   <DSH_HOME>\profiles\headless\cordis.patch.yml 的 `root: ...\sessions-qqbot` 指定
+//   <用户目录>\.dsh\profiles\headless\cordis.patch.yml 的 `root: ...\sessions-qqbot` 指定
 //   （桌面端只扫 <home>\sessions，所以它看不到机器人的会话 —— 这是有意的）。
 // 为什么要盯目录：实测 headless CLI **不会把新会话 id 打到 stdout/stderr**，
 //   原来靠正则抓 id 的绑定对「新渠道第一次跑」**从来没成功过**（日志里那句
@@ -172,14 +385,55 @@ try { saveState(state); } catch (_) {}
 //      任务才惰性固化）；
 //   ② 永久禁止自动新建会话（哪怕任务失败、哪怕会话不存在）。
 // 这样"锁在一个会话"就是配置驱动、可审计的，而不是靠惰性逻辑碰巧成立。
-// 【2026-10-08】一个渠道一个会话：业务群与主人私聊
-// 必须是**两个不同的 DSH 会话**。理由：业务群里成员看得到机器人的回复，
+// 【用户要求 2026-10-08（澄清版）】一个渠道一个会话：文艺部群与主人私聊
+// 必须是**两个不同的 DSH 会话**。理由：文艺部群里部员看得到机器人的回复，
 // 而私聊里是主人自己的事（名单文件、电脑操作、路径）；共用一个会话会让两边
 // 上下文互相串（群里能问出私聊里说过的事），那既是隐私问题，也不符合
 // 「会话 = 一条对话」的语义。键 = 'group:<群号>' / 'private:<QQ号>'。
 state.sessions = state.sessions || {};
 const MASTER_KEY = 'private:' + String(CFG.masterQQ || '');
-if (CFG.masterQQ && !state.sessions[MASTER_KEY] && state.sessionId) {
+// 【2026-10-24 修复·实测事故】换代把会话移进 session-trash 后，state.sessionId（全局兜底）
+// 仍指向那个被移走的会话；重启时下面的「回填给主人私聊」把它塞回 state.sessions，
+// 于是主人私聊每条消息都报「会话已不在磁盘上 -> 本次不执行」，用户侧表现就是「对话线断了」。
+// 两道修：①启动时体检所有绑定，磁盘上找不到的自动解绑；②回填前校验存在性。
+(function auditSessionBindings() {
+  state.sessionBornAt = state.sessionBornAt || {};
+  for (const k of Object.keys(state.sessions)) {
+    const v = state.sessions[k];
+    if (!v) continue;
+    if (!sessionDirOf(v)) {
+      delete state.sessions[k];
+      delete state.sessionBornAt[k];
+      warn(`启动体检：渠道 ${k} 绑定的会话 ${v} 已不在磁盘上（多半是换代后没解绑），已自动解绑；下条消息会新建`);
+    }
+  }
+  if (state.sessionId && !sessionDirOf(state.sessionId)) {
+    warn(`启动体检：全局 sessionId ${state.sessionId} 已不在磁盘上，已清空（防止回填到某个渠道）`);
+    state.sessionId = null;
+  }
+  // 【2026-10-24 修复·同一事故的第二个形态】同一个会话被两个渠道共用（实测：解绑后
+  // 回填逻辑把文艺部群的会话塞给了老爹私聊）＝私聊内容会串到群里，属隐私问题。
+  // 规则：一个会话只留一个渠道，优先留非主人私聊的那个（主人私聊宁肯新建一条）。
+  const bySid = {};
+  for (const [k, v] of Object.entries(state.sessions)) {
+    if (!v) continue;
+    (bySid[v] = bySid[v] || []).push(k);
+  }
+  for (const [sid, keys] of Object.entries(bySid)) {
+    if (keys.length < 2) continue;
+    const keep = keys.find((k) => k !== MASTER_KEY) || keys[0];
+    for (const k of keys) {
+      if (k === keep) continue;
+      delete state.sessions[k];
+      delete state.sessionBornAt[k];
+      warn(`启动体检：会话 ${sid} 被多个渠道共用（${keys.join(' / ')}），已把 ${k} 解绑，只留 ${keep}`);
+    }
+  }
+  saveState(state);
+})();
+// 【2026-10-24】回填只在「这条全局会话没被别的渠道占用」时才做，否则会造成渠道间串线。
+if (CFG.masterQQ && !state.sessions[MASTER_KEY] && state.sessionId && sessionDirOf(state.sessionId)
+    && !Object.values(state.sessions).includes(state.sessionId)) {
   state.sessions[MASTER_KEY] = state.sessionId; saveState(state);
   info(`已把既有会话归到主人私聊渠道 ${MASTER_KEY}: ${state.sessionId}`);
 }
@@ -197,7 +451,7 @@ if (SESSION_LOCKED) {
   }
 }
 // 【用户要求 2026-10-08】把某个渠道**钉死**在指定会话上：配置是人工意图，优先于 state。
-// 用途：某个群锁一个专属会话（成员看到的是同一条持续对话线，不会每次换新的）。
+// 用途：文艺部群锁一个专属会话（部员看到的是同一条持续对话线，不会每次换新的）。
 const PINNED = LOCK.pinned || {};
 for (const [k, v] of Object.entries(PINNED)) {
   if (!v) continue;
@@ -235,7 +489,7 @@ if (process.argv.indexOf('--selftest') >= 0) {
   const sample = '文件我看了。里面有三条。要我现在改吗？';
   (async () => {
     await sendSticker(fakeSend, 'selftest');
-    for (const b of planBubbles(sample, CFG.chatStyle && CFG.chatStyle.bubbleSplit)) await fakeSend(b);
+    for (const b of SPEECH.bubbles(sample, CFG.chatStyle && CFG.chatStyle.bubbleSplit)) await fakeSend(b);
     console.log(JSON.stringify({ sticker: sent[0] || null, bubbles: sent.slice(1) }, null, 1));
     process.exit(0);
   })();
@@ -275,7 +529,7 @@ if (process.argv.indexOf('--selftest') < 0) (function singleInstanceGuard() {
 })();
 
 if (SESSION_LOCKED) {
-  info(`【会话锁】已启用：已绑定的渠道永不换会话（现有 ${Object.keys(state.sessions).length} 个渠道绑定）`);
+  info(`【会话锁】已启用：已绑定的渠道优先复用同一会话（现有 ${Object.keys(state.sessions).length} 个渠道绑定）；注意换代仍按 sessionRecycle 阈值执行——超阈值会解绑并新建，届时靠 conv-summary 的纪要续上话头`);
 }
 
 // ---------------------------------------------------------------- OneBot 客户端
@@ -331,7 +585,7 @@ function connect() {
 // 上线通知：发给白名单里除机器人自己以外的所有私聊用户
 async function notifyStartup() {
   const me = String(CFG.selfQQ || '');
-  // 【用户要求 2026-10-19】上线通知节流：调试期间反复重启，主人连着收到 3 条"本喵上线啦"，
+  // 【用户要求 2026-10-19】上线通知节流：调试期间反复重启，主人连着收到 3 条"我上线啦"，
   // 这比不回消息更像机器人。默认 6 小时内只发一次（state.lastStartupNoticeAt）。
   const minGap = Number(CFG.startupNoticeMinIntervalMs) || 6 * 60 * 60 * 1000;
   // 【2026-10-19 实测】不能用 state.json 存这个时间：state 是「内存权威 + 单写者」，
@@ -343,9 +597,15 @@ async function notifyStartup() {
     info((Math.round((Date.now() - last) / 60000)) + ' 分钟前刚发过上线通知，这次不刷屏了');
     return;
   }
-  const targets = (CFG.allowedPrivateUsers || []).filter((u) => String(u) !== me);
+  // 【用户要求 2026-10-24】「每次启动只私信我就行」：默认只发给老爹一人，
+  // 不再群发白名单里的其他私聊用户（他们会莫名其妙收到一条上线播报）。
+  // 想恢复旧的全体通知：config 里设 startupNoticeToAll: true。
+  const targets = (CFG.startupNoticeToAll === true)
+    ? (CFG.allowedPrivateUsers || []).filter((u) => String(u) !== me)
+    : [CFG.masterQQ].filter((u) => u !== undefined && u !== null && String(u) !== '' && String(u) !== me);
   if (targets.length === 0) return;
-  const text = `✅ 本喵上线啦～ 只有主人能叫本喵哦，暗号是「${CFG.triggerWord}」(=^･ω･^=)`;
+  info('上线通知目标: ' + targets.map(String).join(','));
+  const text = `✅ 我上线啦～ 暗号是「${CFG.triggerWord}」`;
   for (const u of targets) {
     try {
       await callApi('send_msg', { message_type: 'private', user_id: Number(u), message: text });
@@ -369,8 +629,51 @@ function sendToMaster(text) {
 async function maybeProactive() {
   const P = CFG.proactive || {};
   const chKey = 'private:' + String(CFG.masterQQ || '');
-  const gate = proactiveGate({ now: Date.now(), busy: running || queue.length > 0, cfg: CFG, state });
-  if (!gate.allow) { info('主动搭话：不开口（' + gate.reason + '）'); return; }
+  const pr = (state.proactive = state.proactive || {});
+
+  // 【2026-10-24 看氛围·先结算上一次】她上次主动之后过了 pendingTimeoutMs 还没回：
+  // 记一次「被无视」。这不是惩罚他，是让她学会看气氛（下次权重 0.6，再两次就收口）。
+  // 他只要回一句话，这个计数立刻归零 —— 一分钟就消气，不记仇。
+  const pendAt = Number(pr.pendingAt || 0);
+  const pendTimeout = Number(((P.atmosphere || {}).pendingTimeoutMs)) || 4 * 3600000;
+  if (pendAt > 0 && Date.now() - pendAt > pendTimeout) {
+    pr.ignoredStreak = Number(pr.ignoredStreak || 0) + 1;
+    pr.pendingAt = 0;
+    saveState(state);
+    info('主动搭话：上一次他一直没回（已 ' + Math.round((Date.now() - pendAt) / 60000) + ' 分钟），连续被无视 '
+      + pr.ignoredStreak + ' 次');
+  }
+
+  // 【2026-10-24 老爹要求「权重放高，但要看氛围」】私聊的「冷」不是安静（安静正是这功能存在的理由），
+  // 而是「她连着主动他都没回」「最近一天他基本没说话」。factor 直接乘在 probability 上，
+  // 门本身（安静时长/每日上限/静默时段）一条都不放松。
+  const dm = ATM.dmHeat({
+    now: Date.now(),
+    cfg: CFG,
+    ignoredStreak: pr.ignoredStreak,
+    activeAt: pr.activeAt,
+  });
+  if (!(dm.factor > 0)) { info('主动搭话：不开口（' + dm.reason + '）'); return; }
+  // 【2026-10-24 老爹要求「要让她养成自己」】开不开口不再只看骰子：
+  // 先算她此刻「有多想说」（来自心事、情绪余温、亲近度、她自己定的目标、疲惫、被无视），
+  // 概率 = 基础概率 × (0.6 + 0.8×冲动) × 气氛。没冲动也留着 60% 的底（她本来就爱说话）；
+  // 有冲动时几乎一定开口 —— 而且**她为什么想说**会写进提示词，不是「骰子赢了」。
+  const grow = (state.growth = GROW.ensure(state.growth, Date.now()));
+  const closeness = Number((((state.self || {}).relations || {})[chKey] || {}).closeness || 0);
+  const urge = GROW.urgeForDm({
+    now: Date.now(),
+    self: state.self,
+    growth: grow,
+    closeness,
+    active24: (pr.activeAt || []).length,
+    ignoredStreak: pr.ignoredStreak,
+  });
+  const scaledProbability = GROW.dmProbability(P.probability, urge.urge, dm.factor, CFG);
+  const cfgForGate = Object.assign({}, CFG, {
+    proactive: Object.assign({}, P, { probability: scaledProbability }),
+  });
+  const gate = proactiveGate({ now: Date.now(), busy: running || queue.length > 0, cfg: cfgForGate, state });
+  if (!gate.allow) { info('主动搭话：不开口（' + gate.reason + (gate.reason === 'dice' ? '，机会 ' + scaledProbability.toFixed(2) + '（冲动 ' + urge.urge + '，气氛 ' + dm.level + ' ×' + dm.factor + '）' : '') + '）'); return; }
   const d = new Date();
   const hhmm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
   const mins = Math.round((gate.silenceMs || 0) / 60000);
@@ -392,7 +695,28 @@ async function maybeProactive() {
     selfPrompt = SELF.selfBlock(state.self, chKey, Date.now());
     if (th) selfPrompt += '\n【你现在最想说的】' + th.text + '（可以围绕这个开口，也可以只借它的情绪，别生硬复述）';
   } catch (_) {}
-  const fullPrompt = prompt + '\n' + selfPrompt + '\n【此刻场景】现在是 ' + hhmm + '，' + scene + '。别每天用同一个开头。';
+  // 【2026-10-24 老爹要求「好养成她的性格」】开口要有她自己的材料：
+  // 她今天在网上看到的一句话（browse 落的 lastWeb）比任何模板问候都更像她本人。
+  // 纪律：只给一句、明确「别照念」，绝不把她学到的东西整段倒出来。
+  const material = selfMaterial();
+  // 【2026-10-24 养成自己】把「她自己的习惯 / 她自己想做的事 / 上一次的动机」拼进去，
+  // 并**明确告诉她此刻为什么想开口** —— 这样她说的话有内在动机，而不是被概率推着开口。
+  const growth = GROW.growthBlock(grow, Date.now());
+  const why = urge.reasons.length
+    ? '【你此刻为什么想开口（这是你自己的动机，不是任务）】' + urge.reasons.join('；')
+    : '';
+  // 【2026-10-24 活人感】主动开口同样要有「她自己的当下」：她刚才在干嘛、她是谁。
+  let aliveBits = '';
+  try {
+    const pres = (state.presence = state.presence || { doing: '', since: 0 });
+    if (!pres.doing) SPEECH.tickPresence(state, Date.now(), {});
+    aliveBits = SPEECH.presenceLine(pres, Date.now());
+  } catch (_) {}
+  const fullPrompt = prompt + '\n' + selfPrompt + (material ? '\n' + material : '')
+    + (growth ? '\n' + growth : '') + (why ? '\n' + why : '')
+    + (aliveBits ? '\n' + aliveBits : '')
+    + '\n【你是谁】你是住在虚拟世界的活人，不是客服：说你自己想说的，不用汇报、不用解释、不用总结。'
+    + '\n【此刻场景】现在是 ' + hhmm + '，' + scene + '。别每天用同一个开头。';
   let ans;
   try {
     ans = await runDsh(fullPrompt, async () => {}, chKey, CFG.masterQQ);
@@ -405,9 +729,23 @@ async function maybeProactive() {
   if (!(await sendToMaster(acc.text))) return;
   // 【2026-10-22】说出口了：那件心事不再挂着（说过的话不该反复念叨）。
   try { SELF.markSpoken(state.self, Date.now()); } catch (_) {}
-  state.proactive = { day: gate.day, count: (gate.count || 0) + 1, lastAt: Date.now() };
+  // 【2026-10-24 养成自己】她说的每句话都在教她自己：口癖/自称从这里长出来（只学自己，不学别人），
+  // 同时留一条「这次为什么想开口」，下次提示词里她自己能看到。
+  try { GROW.absorbSelf(grow, acc.text, Date.now()); GROW.recordWhy(grow, urge.reasons, Date.now()); } catch (_) {}
+  // 【2026-10-24】不能整体替换 state.proactive —— 那会把 ignoredStreak / activeAt / replied 一起丢掉
+  // （旧写法就是整体赋值，新字段会被静默清零）。
+  state.proactive = Object.assign({}, state.proactive, {
+    day: gate.day,
+    count: (gate.count || 0) + 1,
+    lastAt: Date.now(),
+    pendingAt: Date.now(),
+  });
+  // 反重复：把她这次主动说的话记进 lastReply，下一轮（包括下次主动）的提示词会带上「你上次说的是这句」。
+  state.lastReply = state.lastReply || {};
+  state.lastReply[chKey] = String(acc.text).slice(0, 120);
   saveState(state);
-  info('主动搭话已发送（今天第 ' + state.proactive.count + ' 次，安静 ' + mins + ' 分钟）');
+  info('主动搭话已发送（今天第 ' + state.proactive.count + ' 次，安静 ' + mins + ' 分钟，气氛 '
+    + dm.level + ' ×' + dm.factor + '，机会 ' + scaledProbability.toFixed(2) + '）');
   const vChance = Number((CFG.voice || {}).proactiveChance);
   if ((CFG.voice || {}).enabled === true && Number.isFinite(vChance) && Math.random() < vChance) {
     await sendVoice(sendToMaster, acc.text, 'proactive');
@@ -425,9 +763,13 @@ function startProactive() {
   setInterval(() => {
     maybeProactive().catch((e) => warn('主动搭话异常: ' + e.message));
   }, every);
+  // 【2026-10-24 实测】原来用 Math.round(ms/3600000)：1.5 小时会显示成「2 小时」，日志与配置不一致。
+  const silenceH = Number.isFinite(Number(P.minSilenceMs)) ? Number(P.minSilenceMs) / 3600000 : 3;
   info('主动搭话：每 ' + Math.round(every / 60000) + ' 分钟评估一次；安静 ≥ '
-    + Math.round((Number(P.minSilenceMs) || 3 * 3600 * 1000) / 3600000) + ' 小时、每天 ≤ '
-    + (Number(P.maxPerDay) || 2) + ' 次、' + (Array.isArray(P.quietHours) ? P.quietHours.join('-') : '23-8') + ' 点静默');
+    + (Number.isInteger(silenceH) ? silenceH : silenceH.toFixed(1)) + ' 小时、每天 ≤ '
+    + (Number(P.maxPerDay) || 2) + ' 次、' + (Array.isArray(P.quietHours) ? P.quietHours.join('-') : '23-8') + ' 点静默；'
+    + '基础概率 ' + (Number.isFinite(Number(P.probability)) ? Number(P.probability) : 0.5)
+    + '（按气氛 ×0.85~×1.25，连续被无视 ≥' + (Number(((P.atmosphere || {}).stopAfterIgnored)) || 3) + ' 次收口）');
 }
 
 function callApi(action, params) {
@@ -456,6 +798,8 @@ const ADDR = CFG.addressing || {};
 const ADDR_MASTER = String(ADDR.master || '老爹');
 const ADDR_DEFAULT = String(ADDR.default || '同学');
 const ADDR_BY_SEX = ADDR.bySex || { male: '哥哥', female: '姐姐' };
+// 【2026-11-04 老爹交代】按 QQ 定制称呼（优先于按性别）：byQQ 里的号用指定称呼。例：1513171032=周康杰→学长。
+const ADDR_BY_QQ = (ADDR.byQQ && typeof ADDR.byQQ === 'object') ? ADDR.byQQ : {};
 const ADDR_TTL = Number(ADDR.cacheTtlMs) > 0 ? Number(ADDR.cacheTtlMs) : 7 * 24 * 3600 * 1000;
 
 function withTimeout(promise, ms, tag) {
@@ -494,6 +838,7 @@ async function resolveAddr(userId, groupId) {
   if (ADDR.enabled === false) return ADDR_DEFAULT;
   const uid = String(userId || '');
   if (uid && uid === String(CFG.masterQQ || '')) return ADDR_MASTER;
+  if (uid && ADDR_BY_QQ[uid]) return String(ADDR_BY_QQ[uid]);
   const sex = await sexOf(uid, groupId);
   return ADDR_BY_SEX[sex] || ADDR_DEFAULT;
 }
@@ -511,6 +856,12 @@ const RECYCLE_MAX_INPUT = Number(RECYCLE.maxInputTokens) > 0 ? Number(RECYCLE.ma
 // 【2026-10-23】按时间换代：群消息只需要 24 小时的上下文，更早的由长期记忆承担。
 const RECYCLE_MAX_AGE_H = Number(RECYCLE.maxAgeHours) > 0 ? Number(RECYCLE.maxAgeHours) : 24;
 const RECYCLE_AGE_SCOPE = String(RECYCLE.ageScope || 'group');
+// 【2026-12-02 需求】换代只保留最近 N 分钟记忆；摘要落盘后删掉旧会话大目录并在超过
+// keepRecent 时清理最旧的 conv 纪要与回收目录 —— 释放磁盘、别占内存。
+const RECYCLE_RECENT_MIN = Number(RECYCLE.recentMinutes) > 0 ? Number(RECYCLE.recentMinutes) : 30;
+const RECYCLE_KEEP_RECENT = Number(RECYCLE.keepRecent) > 0 ? Number(RECYCLE.keepRecent) : 30;
+const RECYCLE_KEEP_TRASH = Number(RECYCLE.keepTrashDirs) > 0 ? Number(RECYCLE.keepTrashDirs) : 30;
+const RECYCLE_DELETE_AFTER = RECYCLE.deleteRawAfterSummary !== false; // 默认true
 
 function ageRecycleDue(chKey, now) {
   const born = (state.sessionBornAt || {})[chKey];
@@ -553,6 +904,35 @@ function sessionDirOf(sid) {
   return null;
 }
 
+// 【2026-12-02】只保留最近 keepN 份 conv 纪要（按文件名里的时间戳倒序），多余的删掉。返回删除数。
+function pruneConvDir(keepN) {
+  let removed = 0;
+  try {
+    const dir = path.join(BASE, 'memory', 'conv');
+    const files = fs.readdirSync(dir).filter((f) => f.endsWith('.md'))
+      .map((f) => ({ f, m: fs.statSync(path.join(dir, f)).mtimeMs }))
+      .sort((a, b) => b.m - a.m);
+    for (let i = keepN; i < files.length; i++) {
+      try { fs.unlinkSync(path.join(dir, files[i].f)); removed++; } catch (_) {}
+    }
+  } catch (_) {}
+  return removed;
+}
+
+// 只保留最近 keepN 个回收目录（recycle-*），更旧的整目录删掉 —— 防「摘要失败也一直堆盘」。
+function pruneTrashDirs(trashRoot, keepN) {
+  let removed = 0;
+  try {
+    const dirs = fs.readdirSync(trashRoot)
+      .filter((d) => /^recycle-/.test(d) && fs.statSync(path.join(trashRoot, d)).isDirectory())
+      .sort().reverse();
+    for (let i = keepN; i < dirs.length; i++) {
+      try { fs.rmSync(path.join(trashRoot, dirs[i]), { recursive: true, force: true }); removed++; } catch (_) {}
+    }
+  } catch (_) {}
+  return removed;
+}
+
 function recycleChannel(chKey, sid, extra) {
   const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
   const trashRoot = RECYCLE.trashRoot || path.join(CFG.dshHome || path.join(process.env.USERPROFILE || '', '.dsh'), 'session-trash');
@@ -572,6 +952,9 @@ function recycleChannel(chKey, sid, extra) {
     }
   }
   delete state.sessions[chKey];
+  // 【2026-10-24】全局兜底字段必须一起清：否则重启时启动逻辑会把这条已被移走的会话
+  // 回填给主人私聊，导致「对话线断了」（每条消息都报会话不在磁盘上）。
+  if (String(state.sessionId || '') === String(sid || '')) state.sessionId = null;
   if (state.sessionBornAt) delete state.sessionBornAt[chKey];
   state.recycled = state.recycled || {};
   state.recycled[chKey] = Object.assign({ at: Date.now(), from: sid || null, moved, moveErr }, extra || {});
@@ -579,6 +962,38 @@ function recycleChannel(chKey, sid, extra) {
   info('会话换代：' + chKey + ' ' + (sid || '(无)') + ' → 已解绑；旧会话 '
     + (moved ? '已移入 ' + moved : '未移动（' + (moveErr || 'keepFiles=false') + '）')
     + '；下一条消息会自动新建会话，记忆由 profile 注入');
+  // 【2026-10-25】换代之后才做纪要：旧会话已在回收区（只读），新会话照常聊，本地慢慢摘要。
+  // 纪律：不阻塞、不参与发送链路；失败只记日志；产出只写 memory/conv 与 state.convSummaries。
+  if (moved && (CFG.sessionRecycle || {}).summarize !== false) {
+    setImmediate(() => {
+      CONV.summarize({ dir: moved, recentMinutes: RECYCLE_RECENT_MIN }).then((res) => {
+        if (!res.ok) { info('会话纪要跳过（' + chKey + '）：' + res.error); return; }
+        let fp = '';
+        try { fp = CONV.save(chKey, res, path.join(BASE, 'memory', 'conv')); } catch (e) { fp = ''; }
+        state.convSummaries = state.convSummaries || {};
+        state.convSummaries[chKey] = {
+          at: Date.now(), file: fp, summary: res.summary, chunks: res.chunks,
+          messages: res.messages, sessionTotal: res.sessionTotal, windowed: res.windowed,
+          recentMin: res.recentMin, ms: res.ms,
+        };
+        saveState(state);
+        info('会话纪要完成（' + chKey + '）：保留最近 ' + RECYCLE_RECENT_MIN + ' 分钟 → '
+          + (res.windowed ? ('窗口内 ' + res.messages + '/' + res.sessionTotal + ' 条') : ('全量 ' + res.messages + ' 条'))
+          + ' / ' + res.chunks + ' 块，' + Math.round((res.ms || 0) / 1000) + ' 秒；'
+          + '后端 ' + (res.backend || '?') + '，云端 0；下次这个渠道会带上它');
+        // 【2026-12-02 自动删除不要占内存】摘要已落盘 + 已进 state → 删掉旧会话大目录（数百 MB 级）
+        if (RECYCLE_DELETE_AFTER && fs.existsSync(moved)) {
+          try { fs.rmSync(moved, { recursive: true, force: true }); info('已删除旧会话目录（摘要已入库）：' + moved); }
+          catch (e) { warn('删除旧会话目录失败：' + (e && e.message)); }
+        }
+        const rc = pruneConvDir(RECYCLE_KEEP_RECENT);
+        if (rc > 0) info('清理旧 conv 纪要 ' + rc + ' 份（保留最近 ' + RECYCLE_KEEP_RECENT + ' 份）');
+      }).catch((e) => warn('会话纪要失败（' + chKey + '）: ' + (e && e.message)));
+    });
+  }
+  // 无论是否摘要，都把回收目录数量压在上限内（默认 30），避免长期堆积占盘。
+  const rt = pruneTrashDirs(trashRoot, RECYCLE_KEEP_TRASH);
+  if (rt > 0) info('清理旧回收目录 ' + rt + ' 个（保留最近 ' + RECYCLE_KEEP_TRASH + ' 个）');
   return { moved, moveErr };
 }
 
@@ -593,15 +1008,18 @@ function personalize(text, addr) {
 // ---------------------------------------------------------------- 心跳（给看门狗判活）
 function writeHeartbeat() {
   try {
+    // queue/running 是排障用的：光看 pid+ts 分不清「活着但一句话不答」和「死了」。
     fs.writeFileSync(path.join(BASE, 'heartbeat.json'), JSON.stringify({
       pid: process.pid, ts: Date.now(), connected, sessionId: state.sessionId, tasks: state.tasks,
+      queue: (typeof queue !== 'undefined' && queue) ? queue.length : 0,
+      running: (typeof running !== 'undefined') ? !!running : false,
     }));
   } catch (_) {}
 }
 setInterval(writeHeartbeat, 30000);
 
 // ---------------------------------------------------------------- 活动留档
-// 【2026-10-08】业务群里的消息要留档（活动/考勤统计用）。
+// 【用户要求 2026-10-08】文艺部群里出现的活动要留档，学期末用来算加分。
 // 把 activityGroups 里**所有**消息（含图片/文件，哪怕没有触发词、哪怕没有文字）
 // 原样追加到 activity/raw/YYYY-MM-DD.jsonl：一条一行 JSON，只追加、永不覆盖。
 // 记录带 sender.card（群昵称）与每个消息段，学期末可回答「谁、什么时候、发了什么」。
@@ -628,6 +1046,7 @@ function recordActivity(evt, groupId, userId) {
       if (s.type === 'text') return { type: 'text', text: d.text || '' };
       if (s.type === 'image') return { type: 'image', file: d.file || '', url: d.url || '' };
       if (s.type === 'file') return { type: 'file', name: d.file || d.name || '', size: d.file_size || 0, id: d.file_id || '' };
+      if (s.type === 'video') return { type: 'video', file: d.file || '', url: d.url || '', size: d.file_size || 0 };
       if (s.type === 'at') return { type: 'at', qq: String(d.qq || '') };
       if (s.type === 'reply') return { type: 'reply', id: String(d.id || '') };
       if (s.type === 'face') return { type: 'face', id: String(d.id || '') };
@@ -679,6 +1098,65 @@ function noteGroupMsg(gid, name, text) {
   groupRecent.set(gid, arr);
 }
 
+// 【2026-10-24 老爹要求「看氛围，群冷就少说话或者不说」】
+// 群里的「冷」不能靠感觉：留最近两小时**别人**发言的时间戳，交给 atmosphere.groupHeat
+// 判「现在有没有人在说话、几个人在说、她是不是刚自言自语完」。
+// 只存内存（重启从零 = 样本不足按冷处理 = 不说），但绝不落盘：这是分钟级的气息，不是资产。
+const groupMeta = new Map();
+function noteGroupMeta(gid, uid) {
+  if (!gid) return;
+  const key = String(gid);
+  const arr = groupMeta.get(key) || [];
+  arr.push({ at: Date.now(), uid: String(uid || '') });
+  const cut = Date.now() - 2 * 3600000;
+  while (arr.length && arr[0].at < cut) arr.shift();
+  while (arr.length > 200) arr.shift();
+  groupMeta.set(key, arr);
+}
+
+// 【2026-11-09 老爹交代「读取历史记录（派发给小模型辅助）」】
+// 群里的上下文不该只有本进程启动之后那 6 句：用 OneBot 的 get_group_msg_history 拉一段**逐字**历史；
+// 太长了才交给本机小模型压成要点（只压不改：人名/数字/时间/文件名必须原样），
+// 小模型不可用就整段退回原文 —— 绝不静默变成空上下文，也绝不拿「大概意思」代替别人说过的话。
+const GROUP_HIST = { cache: new Map() };
+async function groupHistoryLines(gid, opts) {
+  const o = Object.assign({ count: 20, cooldownMs: 45000, summarizeOver: 900, keepTail: 8, summarizeTimeoutMs: 25000 },
+    (CFG.groupHistory || {}), opts || {});
+  const key = String(gid || '');
+  if (!key) return '';
+  const now = Date.now();
+  const hit = GROUP_HIST.cache.get(key);
+  if (hit && now - hit.at < Number(o.cooldownMs)) return hit.lines;
+  let list = [];
+  try {
+    const data = await withTimeout(callApi('get_group_msg_history', { group_id: Number(key), count: Number(o.count) }), 6000, 'get_group_msg_history');
+    list = GH.parseHistory(data, CFG.selfQQ);
+  } catch (e) {
+    warn('读群历史失败（' + key + '），用内存里最近几句顶着: ' + (e && e.message));
+    if (hit) return hit.lines;
+    return (groupRecent.get(key) || []).slice(-6).join('\n');
+  }
+  let lines = GH.format(list, { max: Number(o.count) });
+  if (!lines) return hit ? hit.lines : '';
+  // 太长才压：小模型要点 + 末尾原话（要点可能漏，原话不会）
+  if (lines.length > Number(o.summarizeOver)) {
+    const tail = GH.format(list, { max: Number(o.keepTail) });
+    try {
+      const sum = await GH.summarizeWithLocal(lines, {
+        baseUrl: (CFG.localChat && CFG.localChat.baseUrl) || 'http://127.0.0.1:11434',
+        model: (CFG.groupHistory && CFG.groupHistory.model) || (CFG.localChat && CFG.localChat.model) || 'qwen2.5:7b-instruct',
+        timeoutMs: Number(o.summarizeTimeoutMs) || 25000,
+      });
+      lines = '（小模型压的要点，细节以原话为准）\n' + sum + '\n（最后几句原话）\n' + tail;
+      info('群历史交给本机小模型压缩（' + key + '）：' + list.length + ' 条 -> ' + sum.length + ' 字');
+    } catch (e) {
+      warn('小模型压缩群历史失败（' + key + '），直接用原话: ' + (e && e.message));
+    }
+  }
+  GROUP_HIST.cache.set(key, { at: now, lines });
+  return lines;
+}
+
 // 一次性问一句（不挂在任何会话上）：给搭话/判断这类「不需要历史」的调用用，
 // 这样不会把「要不要说话」这种元指令写进群聊会话的历史里污染上下文。
 // 【2026-10-22 实测】一次性调用同样会撞上模型侧断线（17:07 那次群搭话 5 次 TRANSPORT 全空），
@@ -707,7 +1185,7 @@ function runOnceAttempt(promptText, timeoutMs) {
           DSH_PERMISSION_MODE: process.env.DSH_PERMISSION_MODE || 'danger-full-access',
       // 【2026-10-22 实测】百炼（dashscope.aliyuncs.com）是国内端点，而本机 HTTPS_PROXY 指向
       // 127.0.0.1:7890：代理一挂，headless 请求就全变成 `dsh: TRANSPORT: Connection error.`
-      // （18:32 连续三次，用户看到的是「本喵走神了一下下」）。这里显式把国内模型端点排除出代理，
+      // （18:32 连续三次，用户看到的是「我走神了一下下」）。这里显式把国内模型端点排除出代理，
       // 其它外网仍按老爹的要求走节点。
       NO_PROXY: [process.env.NO_PROXY, process.env.no_proxy, 'dashscope.aliyuncs.com', 'aliyuncs.com', 'localhost', '127.0.0.1', '::1'].filter(Boolean).join(','),
           DSH_TOOLS_MODE: process.env.DSH_TOOLS_MODE || 'ptc',
@@ -736,8 +1214,17 @@ function runOnceAttempt(promptText, timeoutMs) {
 
 let chimeBusy = false;
 async function maybeChime(ctx) {
-  const G = CFG.groupChime || {};
-  if (G.enabled !== true) return;
+  const G0 = CFG.groupChime || {};
+  if (G0.enabled !== true) return;
+  // 【老爹 2026-11-01「对此群开放权限，改成全部接收，按你自己想回复的回复」】
+  // 三件事分开配，别混：
+  //   groups     = 允许她评估「要不要接话」的群（老行为：还要过「关键词 / 是不是主人」那道门）
+  //   openGroups = 全接收的群：任何人的任何一句话都进她的判断，不看关键词、不看是不是主人；
+  //                气氛冷不替她做决定（只记一笔），最后回 SKIP 还是接一句由她自己定
+  //   perGroup   = 单群覆盖（概率/冷却/每日上限/提示词），没写的字段用 groupChime 全局值
+  const gidKey = String(ctx.groupId || '');
+  const G = Object.assign({}, G0, (G0.perGroup && G0.perGroup[gidKey]) || {});
+  const openAll = (G0.openGroups || []).map(String).includes(gidKey);
   // 【2026-10-22】同一时刻只允许一次搭话评估：两个 dsh 并发打同一个模型端点，
   // 实测更容易撞上 TRANSPORT（17:07 那次恰好和别的调用撞在一起）。
   if (chimeBusy) { info('群搭话：上一次评估还没结束，这次跳过'); return; }
@@ -755,29 +1242,98 @@ async function maybeChime(ctx) {
   } catch (_) {}
   const st = (state.chime = state.chime || {});
   const day = new Date().toISOString().slice(0, 10);
-  if (st.day !== day) { st.day = day; st.count = 0; }
-  if (Number(st.count || 0) >= Number(G.maxPerDay || 2)) return;
+  // 【2026-11-01】每日次数与最短间隔按群分开算：全局计数器会让一个群把额度吃满、别的群整天开不了口。
+  const gs = (st.byGroup = st.byGroup || {})[gidKey] = st.byGroup[gidKey] || { count: 0, lastAt: 0 };
+  if (st.day !== day) {
+    st.day = day; st.count = 0;
+    for (const k of Object.keys(st.byGroup || {})) st.byGroup[k].count = 0;
+  }
+  // 【2026-10-24 实测】这里原来是 Number(G.maxPerDay || 2) / Number(G.minGapMs || 2400000)：
+  // 把配置显式写成 0（= 想让她多说话 / 不要安静期）会被 `||` 吞成默认值，行为与配置不符且无日志。
+  // 改成 isFinite 判定，0 就是 0。
+  const maxPerDay = Number.isFinite(Number(G.maxPerDay)) ? Number(G.maxPerDay) : 2;
+  if (Number(gs.count || 0) >= maxPerDay) return;
   const now = Date.now();
-  if (now - Number(st.lastAt || 0) < Number(G.minGapMs || 2400000)) return;
+  const minGap = Number.isFinite(Number(G.minGapMs)) ? Number(G.minGapMs) : 2400000;
+  if (now - Number(gs.lastAt || 0) < minGap) return;
   const h = new Date().getHours();
   const qh = Array.isArray(G.quietHours) ? G.quietHours : [23, 8];
   const inQuiet = qh[0] <= qh[1] ? (h >= qh[0] && h < qh[1]) : (h >= qh[0] || h < qh[1]);
   if (inQuiet) return;
   const masterSaid = String(ctx.userId) === String(CFG.masterQQ || '');
   const kw = (Array.isArray(G.keywords) ? G.keywords : []).some((k) => k && text.includes(k));
-  if (!masterSaid && !kw) return;
-  const chance = Number.isFinite(Number(G.chance)) ? Number(G.chance) : 0.15;
-  if (Math.random() > chance) { info('群搭话：掷骰未中（' + chKeyOf(ctx.groupId) + '）'); return; }
-  st.lastAt = now; st.count = Number(st.count || 0) + 1; saveState(state);
+  // 全接收的群不看关键词、也不看是谁说的：每条都进她的判断（她可以回 SKIP）。
+  if (!openAll && !masterSaid && !kw) return;
+  // 【2026-10-24 老爹要求「看氛围」】冷不冷先算一次：
+  // 冷（很久没人说话 / 她刚说完没人接）= 这次连模型都不叫，直接不开口（省 token 也是「少说话」）。
+  // 热才把 chance 按热度缩放 —— 「权重放高」只对热闹的群生效。
+  const heat = ATM.groupHeat({
+    now,
+    cfg: CFG,
+    msgs: groupMeta.get(String(ctx.groupId)) || [],
+    selfLastAt: Number(st.lastAt || 0),
+  });
+  if (!(heat.factor > 0)) {
+    if (!openAll) {
+      // 冷判定本身很便宜（纯函数），但日志会刷屏：同一条「太冷」5 分钟内只记一次。
+      if (now - Number(st.lastColdLogAt || 0) > 5 * 60000) {
+        st.lastColdLogAt = now;
+        saveState(state);
+        info('群搭话：气氛太冷，不开口（' + heat.reason + '，样本 ' + heat.stats.sample + ' 条 / 30 分钟 '
+          + heat.stats.msgs30 + ' 条 ' + heat.stats.users30 + ' 人）');
+      }
+      return;
+    }
+    // 全接收的群：气氛冷不替她做决定（是否开口由她自己判断），只留一笔日志。
+    if (now - Number(st.lastColdLogAt || 0) > 5 * 60000) {
+      st.lastColdLogAt = now;
+      saveState(state);
+      info('群搭话：本群全接收，气氛偏冷（' + heat.reason + '）也交给她自己判断');
+    }
+  }
+  // 评估冷却（不是说话冷却）：掷骰前先挡一道，避免群里每来一句就调一次模型。
+  const evalGap = Number.isFinite(Number(G.evalGapMs)) ? Number(G.evalGapMs) : 180000;
+  if (now - Number(st.lastEvalAt || 0) < evalGap) return;
+  const baseChance = Number.isFinite(Number(G.chance)) ? Number(G.chance) : 0.15;
+  // 全接收的群：骰子只当成本闸，不按气氛缩放 —— 冷热该由她自己判断，不是代码替她决定。
+  const chance = openAll
+    ? Math.max(0, Math.min(1, baseChance))
+    : Math.max(0, Math.min(1, baseChance * heat.factor));
+  if (Math.random() > chance) {
+    info('群搭话：掷骰未中（' + chKeyOf(ctx.groupId) + '，气氛 ' + heat.level + ' ×' + heat.factor
+      + '，实际机会 ' + chance.toFixed(2) + '）');
+    return;
+  }
+  // 【2026-10-24】只有**真的说出口**才推进「上次说话时间」与每日次数；
+  // 模型回 SKIP 不算一次 —— 否则她一天的机会会被自己的克制吃光（旧写法在掷骰通过时就计数）。
+  st.lastEvalAt = now;
+  saveState(state);
   chimeBusy = true;
   try {
   // —— 从这里到底部都在 chimeBusy 保护内 ——
   const who = (ctx.evt && ctx.evt.sender && (ctx.evt.sender.card || ctx.evt.sender.nickname)) || String(ctx.userId);
-  const recent = (groupRecent.get(String(ctx.groupId)) || []).slice(-5).join('\n');
+  const recentMem = (groupRecent.get(String(ctx.groupId)) || []).slice(-5).join('\n');
+  // 【2026-11-09】接话要带前因：优先用真实群历史（逐字、带缓存），失败才用内存里那几句。
+  let recent = recentMem;
+  try { const h = await groupHistoryLines(ctx.groupId); if (h) recent = h; } catch (_) {}
   // 【用户要求 2026-10-22】群里插话时也要知道正在说话的是谁，别把人叫错。
   const chimeAddr = await resolveAddr(ctx.userId, ctx.groupId);
-  const prompt = '【群聊搭话·可选的一次】（正在说话的人是「' + chimeAddr + '」：称呼他/她时用这个称呼，别把人叫成「老爹」）\n群里的最近几句：\n' + (recent || who + '：' + text) +
-    '\n\n' + String(G.prompt || '');
+  const heatWord = heat.level === 'hot' ? '正热闹' : heat.level === 'warm' ? '还算松' : '有点安静';
+  // 【2026-10-24 养成自己】群里接话也要是她自己的事：
+  // 带上她自己的口癖、她自己想做的事，并要求「说不出自己为什么想接这句，就别接」。
+  const chimeGrow = (state.growth = GROW.ensure(state.growth, Date.now()));
+  const gu = GROW.urgeForGroup({
+    now, self: state.self, growth: chimeGrow, heatFactor: heat.factor, heatLevel: heatWord,
+  });
+  const chimeGrowth = GROW.growthBlock(chimeGrow, Date.now());
+  const prompt = '【群聊搭话·可选的一次】（正在说话的人是「' + chimeAddr + '」：称呼他/她时用这个称呼，别把人叫成「老爹」）\n'
+    + '【此刻群里的气氛】' + heatWord + '：最近 30 分钟 ' + heat.stats.msgs30 + ' 条、' + heat.stats.users30 + ' 人在说话。\n'
+    + '群里的最近几句：\n' + (recent || who + '：' + text) + '\n'
+    + (chimeGrowth ? chimeGrowth + '\n' : '')
+    + '【你自己的动机】' + (gu.reasons.length ? gu.reasons.join('；') : '只是想说一句') + '\n'
+    + (() => { try { const p = (state.presence = state.presence || {}); if (!p.doing) SPEECH.tickPresence(state, Date.now(), {}); return SPEECH.presenceLine(p, Date.now()) + '\n'; } catch (_) { return ''; } })()
+    + '要求：先在心里回答一句「我为什么要接这句」——如果答案只是「该说话了」「想刷存在感」，就回 SKIP。\n\n'
+    + String(G.prompt || '');
   let ans = '';
   try { ans = await runOnce(prompt, Number(G.modelTimeoutMs) || 180000); }
   catch (e) { warn('群搭话模型失败: ' + (e && e.message)); return; }
@@ -788,7 +1344,15 @@ async function maybeChime(ctx) {
   }
   try {
     await callApi('send_msg', { message_type: 'group', group_id: Number(ctx.groupId), message: line });
-    info('群搭话已发送 -> group:' + ctx.groupId + '（' + line.length + ' 字）');
+    // 【2026-10-24 养成自己】她在群里说的话也在塑造她自己（口癖），动机留一条。
+    try { GROW.absorbSelf(chimeGrow, line, Date.now()); GROW.recordWhy(chimeGrow, gu.reasons, Date.now()); } catch (_) {}
+    // 【2026-10-24】说出口才算一次：lastAt 供 minGap 与 groupHeat 的「她刚说完没人接」判据用。
+    st.lastAt = Date.now();
+    st.count = Number(st.count || 0) + 1;
+    gs.lastAt = st.lastAt;
+    gs.count = Number(gs.count || 0) + 1;
+    saveState(state);
+    info('群搭话已发送 -> group:' + ctx.groupId + '（' + line.length + ' 字，气氛 ' + heat.level + ' ×' + heat.factor + '）');
   } catch (e) { warn('群搭话发送失败: ' + e.message); }
   } finally { chimeBusy = false; }
 }
@@ -841,12 +1405,41 @@ async function handleEvent(evt) {
       if (vs.length) voiceNote = vs.map((v) => '[语音] ' + (v.text || '（没听清）')).join('\n');
     }
   } catch (e) { warn('语音处理失败: ' + (e && e.message)); }
+  // 【2026-10-31 老爹要求「QQ 里发视频要能看懂」】视频段：取到本地 → 抽帧 → 视觉模型描述
+  // → 把描述拼进任务正文。拿不到/看不清都不静默，正文里写明「没看清（原因）」。
+  // 纪律：任何一步失败都必须保留「这是视频」这一事实，不允许降级成纯文本。
+  let videoNote = '';
+  try {
+    if (Array.isArray(evt.message) && evt.message.some((s) => s && s.type === 'video')) {
+      const vids = await resolveVideos(evt.message);
+      if (vids.length) videoNote = require('./plugins/videoinbox').videoNoteOf(vids);
+    }
+  } catch (e) { warn('视频处理失败: ' + (e && e.message)); }
   lastIncomingText = text || '';
   // 【用户要求 2026-10-12】@机器人 也作为触发方式（已开放的群里，@本机器人即可下命令）
-  const atSelf = Array.isArray(evt.message) && evt.message.some((s) => s && s.type === 'at' && String((s.data || {}).qq || '') === String(CFG.selfQQ || ''));
+  // 【2026-10-24 加固】NapCat 现在配的是 messagePostFormat=array，但换机器/改配置后可能变成
+  // CQ 码字符串；两种形状都认，否则「@ 了没反应」和「没收到」在日志里分不出来。
+  const selfId = String(CFG.selfQQ || '');
+  const msgStr = typeof evt.message === 'string' ? evt.message : String(evt.raw_message || '');
+  const atSelfSeg = Array.isArray(evt.message) && evt.message.some((s) => s && s.type === 'at' && String((s.data || {}).qq || '') === selfId);
+  const atSelfCq = selfId ? new RegExp('\\[CQ:at,qq=' + selfId + '\\]').test(msgStr) : false;
+  const atSelf = atSelfSeg || atSelfCq;
   // 空文本必须留痕：以前这里是静默 return，导致"消息格式不是我预期的"与"机器人没收到"
   // 在日志里长得一模一样（同一个教训：静默丢弃＝假装正常）。
-  if (!text && !imageNote && !voiceNote) { warn(`收到空文本消息，已忽略（QQ ${userId}，message 类型=${Array.isArray(evt.message) ? 'array' : typeof evt.message}）`); return; }
+  if (!text && !imageNote && !voiceNote && !videoNote) {
+    // 【2026-10-24】只 @ 不说话也要有反应：静默 warn 等于"叫了它但装死"。
+    if (atSelf) {
+      const to = groupId !== null ? { type: 'group', id: groupId } : { type: 'private', id: userId };
+      info(`被 @ 但没正文（QQ ${userId}，渠道 ${to.type}:${to.id}），回一句提示`);
+      callApi('send_msg', to.type === 'group'
+        ? { message_type: 'group', group_id: Number(to.id), message: '在的～@我有什么事呀？' }
+        : { message_type: 'private', user_id: Number(to.id), message: '在的～说吧。' })
+        .catch((e) => warn('@ 提示发送失败: ' + e.message));
+      return;
+    }
+    warn(`收到空文本消息，已忽略（QQ ${userId}，message 类型=${Array.isArray(evt.message) ? 'array' : typeof evt.message}）`);
+    return;
+  }
 
   // 白名单
   if (groupId === null) {
@@ -876,14 +1469,14 @@ async function handleEvent(evt) {
         info(`非主人 QQ（${userId}）的消息不触发命令，已忽略`); return;
       }
     } else {
-      info(`群 ${groupId} 在 openTriggerGroups 白名单：全体成员可用「${CFG.triggerWord}」下命令（QQ ${userId}）`);
+      info(`群 ${groupId} 在 openTriggerGroups 白名单：全体成员可用「${CFG.triggerWord || '大肥鱼'}」下命令（QQ ${userId}）`);
     }
   }
 
-  const trigger = CFG.triggerWord;
+  const trigger = CFG.triggerWord || '大肥鱼';
   // 【2026-10-20】支持别名触发词（例如「小鱼」），主人要求别人带词才能用。
   const triggerWords = [trigger].concat(Array.isArray(CFG.triggerAliases) ? CFG.triggerAliases : []);
-  const raw = (text + (imageNote ? '\n' + imageNote : '') + (voiceNote ? '\n' + voiceNote : '')).trim();
+  const raw = (text + (imageNote ? '\n' + imageNote : '') + (voiceNote ? '\n' + voiceNote : '') + (videoNote ? '\n' + videoNote : '')).trim();
   let isCmd = false;
   let rest = raw;
   {
@@ -903,9 +1496,14 @@ async function handleEvent(evt) {
   // 群里仍必须带触发词（否则群里任何闲聊都会被当任务）。
   if (groupId !== null) {
     try { noteGroupMsg(groupId, (evt.sender && (evt.sender.card || evt.sender.nickname)) || userId, text); } catch (_) {}
+    // 【2026-10-24】同一条消息也进「气氛样本」（时间戳 + 谁说的），供 groupHeat 判冷热。
+    try { noteGroupMeta(groupId, userId); } catch (_) {}
+    // 【2026-11-09】顺手把真实群历史读一段（有缓存、失败只告警），供后面的搭话/任务带上上下文。
+    try { groupHistoryLines(groupId).catch(() => {}); } catch (_) {}
   }
+  if (atSelf && groupId !== null) info(`群 ${groupId} 被 @ 唤起（QQ ${userId}）`);
   if (groupId !== null && !isCmd && !CFG.groupWatch) {
-    info(`群 ${groupId} 消息不含触发词，忽略`);
+    info(`群 ${groupId} 消息不含触发词、也没 @我，忽略`);
     // 【2026-10-22 活人感】不是命令，也不代表要装作不在场。是否真开口由 maybeChime 的四道门决定。
     maybeChime({ groupId, userId, text: raw, evt }).catch((e) => warn('群搭话失败: ' + (e && e.message)));
     return;
@@ -933,10 +1531,10 @@ async function handleEvent(evt) {
     return;
   }
   // 任务正文：带触发词就去掉前缀；不带就整句当任务。
-  const task = (isCmd ? rest.trim() : raw) || '（无内容）';
+  let task = (isCmd ? rest.trim() : raw) || '（无内容）';
 
   // 【用户要求 2026-10-08（澄清版）】结果回到「命令是从哪条渠道来的」那里：
-  // 在群里下的命令 → 结果发在群里（成员要能看到）；
+  // 在文艺部群里下的命令 → 结果发在文艺部群（部员要能看到）；
   // 私聊下的命令 → 结果只走私聊。
   // 隔离不靠「把群里的结果偷偷发去私聊」，而靠**不同渠道用不同的 DSH 会话**。
   // 想强制全部走私聊，把 bridge.config.json 的 replyMode 设成 "private"。
@@ -949,6 +1547,48 @@ async function handleEvent(evt) {
   const prevUserAt = Number(state.lastUserAt[chKey] || 0);
   state.lastUserAt[chKey] = Date.now();
 
+  // 【2026-10-24 看氛围·私聊】他回话了 = 她上次主动没被无视：
+  // 连续被无视计数归零、pending 结算掉，并把「他主动说话的时间」记进 24 小时热度。
+  // 纪律：只在他（master）私聊渠道记，别人的私聊不参与她的主动搭话判断。
+  if (chKey === 'private:' + String(CFG.masterQQ || '')) {
+    const pr = (state.proactive = state.proactive || {});
+    if (Number(pr.pendingAt || 0) > 0) {
+      pr.pendingAt = 0;
+      pr.replied = Number(pr.replied || 0) + 1;
+      info('主动搭话：他回了（累计回了 ' + pr.replied + ' 次，连续被无视清零）');
+    }
+    pr.ignoredStreak = 0;
+    pr.activeAt = (Array.isArray(pr.activeAt) ? pr.activeAt : []).concat(Date.now()).slice(-40);
+    saveState(state);
+  }
+
+  // 【2026-10-24 老爹要求「搞一些小模型，工作的时候多调用，例如QQ聊天」】
+  // 只接「纯寒暄」：白名单 + 12 字以内 + 无图无语音 + 无数字/任务词。
+  // 命中就用小模型说一句（本地 ollama 优先，失败走百炼 qwen-flash），省掉一轮大模型注入。
+  // 任何一步不确定都回落原流程 —— 小模型绝不接管需要查资料/记忆的话。
+  const SMC = CFG.smallModel || {};
+  if (SMC.enabled === true && groupId === null && !imageNote && !voiceNote && !videoNote && !isCmd && SMALL.isSmallTalk(raw)) {
+    try {
+      const smAddr = await resolveAddr(userId, groupId);
+      const sr = await SMALL.reply(raw, { cfg: SMC, addr: smAddr });
+      // 【2026-10-24 检查修复】本地小模型没人设时默认客服腔；命中 AI 味就**不直发**，
+      // 往下走大模型（她有身份块/心情/目标/活人感门）。不是丢她的话，是换个脑子说。
+      const smSmell = (sr && sr.text) ? SPEECH.aiSmell(sr.text) : null;
+      if (smSmell && smSmell.aiLike) {
+        info('小模型直答太像 AI（' + smSmell.flags.join(',') + '），改走大模型');
+      } else if (sr && sr.text) {
+        await callApi('send_msg', { message_type: 'private', user_id: Number(userId), message: sr.text });
+        state.lastReply = state.lastReply || {};
+        state.lastReply[chKey] = sr.text;
+        saveState(state);
+        info('小模型直答(' + sr.provider + '/' + sr.model + ' ' + sr.ms + 'ms): ' + sr.text.slice(0, 40));
+        return;
+      }
+    } catch (e) {
+      warn('小模型直答失败，回落大模型: ' + (e && e.message));
+    }
+  }
+
   // 【2026-10-22 老爹要求「活人感更丰富，像女儿，有点小脾气」】
   // 心情：被夸→开心/得意，被凶→委屈/炸毛，被哄→消气；久没理→黏人抱怨。
   // 纪律：只影响语气；任何分支都不许改动数据（人格卡的「三条硬边界」写着）。
@@ -959,7 +1599,7 @@ async function handleEvent(evt) {
       const sig = MOOD.detect(raw);
       state.moods = state.moods || {};
       const bottom = MOOD.nextMood(state.moods[chKey], sig, now);
-      // 好久没理本喵：3~24 小时的空档，六成概率先黏一句（再久就当隔天了，不闹）。
+      // 好久没理我：3~24 小时的空档，六成概率先黏一句（再久就当隔天了，不闹）。
       const gap = prevUserAt ? (now - prevUserAt) : 0;
       if (bottom.mood === 'calm' && gap >= 3 * 3600000 && gap <= 24 * 3600000 && Math.random() < 0.6) {
         bottom.mood = 'clingy'; bottom.intensity = 1; bottom.since = now; bottom.cause = '隔了 ' + Math.round(gap / 3600000) + ' 小时没理人家';
@@ -981,11 +1621,131 @@ async function handleEvent(evt) {
       text: raw,
       now: Date.now(),
     });
+    // 【2026-10-30 身体·饿】他提到了吃饭/点外卖/奶茶 → 记下「上一顿」的真实时间，
+    // 让「饿」有依据而不是凭空涨（foodFromText 只留 24 字备注，不外带整条消息）。
+    try {
+      const f = BODY.foodFromText(raw, Date.now());
+      if (f) {
+        state.body = BODY.ensure(state.body, Date.now());
+        state.body.lastAteAt = f.at;
+        state.body.ateSource = 'real';
+        state.body.lastAteNote = f.text;
+        info('记下上一顿（' + f.text + '），身体状态里的「饿」从此项起算');
+      }
+    } catch (e) { warn('吃饭识别失败: ' + (e && e.message)); }
+    // 【2026-10-30 关系七维】同一条消息推进这条渠道的 互惠/熟悉/信任/边界/在意/分量/依恋。
+    // 判据只来自可观察行为（他自己/老爹、有没有被纠正、有没有越界使唤、久别重逢…），
+    // 且只写进 state.self.relations[chKey]，只影响语气与距离。
+    try {
+      state.self = SELF.ensure(state.self, Date.now());
+      const rel = state.self.relations[chKey] || {};
+      const ru = REL.update(rel, {
+        text: raw,
+        name: (evt.sender && (evt.sender.card || evt.sender.nickname)) || userId,
+        fromMaster: String(userId) === String(CFG.masterQQ || ''),
+        isGroup: groupId !== null,
+        now: Date.now(),
+      }, Date.now());
+      state.self.relations[chKey] = ru.rel;
+      if (ru.notable && ru.hint) info('关系七维：' + ru.notable + ' 变了 —— ' + ru.hint);
+    } catch (e) { warn('关系七维更新失败: ' + (e && e.message)); }
     saveState(state);
   } catch (e) { warn('自我状态更新失败: ' + (e && e.message)); }
   }
 
   saveState(state);
+
+  // 【2026-10-24 老爹要求「QQ 日常聊天用本地模型，重度思考或干活就调 API」】
+  // 判据在 localchat.cjs：任务词 / 事实查询 / 长求助 / 带图 一律不接（走 API）；
+  // 【2026-10-24 老爹改口径「所有闲聊都是本地」】群聊与带触发词的短句现在也接本地，
+  // 只有内容像活儿才交给 API —— 所以群里闲聊不再自动落到 API。
+  // 本地失败、超时、答成客服腔都会抛错，这里回落原流程 —— 绝不静默冒充成功。
+  const LC = CFG.localChat || {};
+  if (LC.enabled === true) {
+    const judge = LOCAL.isCasual(raw, {
+      cfg: LC,
+      isCmd: isCmd,
+      group: groupId !== null,
+      hasMedia: !!(imageNote || voiceNote || videoNote),
+    });
+    if (judge.ok) {
+      try {
+        const lcAddr = await resolveAddr(userId, groupId);
+        state.chatHistory = state.chatHistory || {};
+        const hist = state.chatHistory[chKey] || [];
+        const m = (state.moods && state.moods[chKey]) || null;
+        const dayNo = (state.self && state.self.born) ? Math.floor((Date.now() - state.self.born) / 86400000) + 1 : 0;
+        let lcSelf = '';
+        try { lcSelf = SELF.selfBlock(state.self, chKey, Date.now()); } catch (_) {}
+        const lr = await LOCAL.chat({
+          text: raw,
+          addr: lcAddr,
+          history: hist,
+          cfg: LC,
+          now: new Date().toLocaleString('zh-CN', { hour12: false }),
+          mood: m ? (m.mood + '/' + m.intensity) : '',
+          dayNo: dayNo,
+          group: groupId !== null,
+          persona: MB.persona(Number(LC.personaChars) || 900),
+          memory: MB.build({ maxChars: Number(LC.memoryChars) || 900 }),
+          selfBlock: lcSelf,
+        });
+        // 【2026-10-24 检查修复·真实事故】老爹说「我的女儿，爸爸真的累了」，本地 7B 回了
+        // 「我理解你的疲惫…要不要放松一下？比如你最近看了什么电影？😉」——这条路径绕过了人设/心情/活人感门。
+        // 现在：本地输出先过 AI 味门，命中就**不在这里发**，继续往下走大模型（她完整的人设在那边）。
+        // 同时 localchat 的 isCasual 已把情绪/亲情话判成 emotion 直接交给大模型，这是第二道保险。
+        const lrSmell = (lr && lr.text) ? SPEECH.aiSmell(lr.text) : null;
+        if (lrSmell && lrSmell.aiLike) {
+          info('本地闲聊太像 AI（' + lrSmell.flags.join(',') + '），改走大模型重说');
+        } else if (lr && lr.text) {
+          // 回复必须回「发起的那条渠道」（群里说就在群里答，私聊说就私聊答），
+          // 口径与任务路径的 replyTarget 一致；绝不能把群里的闲聊答到私聊去。
+          const lcTo = replyTarget || (groupId !== null ? { type: 'group', id: groupId } : { type: 'private', id: userId });
+          await callApi('send_msg', lcTo.type === 'group'
+            ? { message_type: 'group', group_id: Number(lcTo.id), message: lr.text }
+            : { message_type: 'private', user_id: Number(lcTo.id), message: lr.text });
+          hist.push({ role: 'user', content: raw, at: Date.now() });
+          hist.push({ role: 'assistant', content: lr.text, at: Date.now() });
+          state.chatHistory[chKey] = hist.slice(-40);
+          state.lastReply = state.lastReply || {};
+          state.lastReply[chKey] = lr.text;
+          saveState(state);
+          const webTag = lr.search ? ('，联网 ' + lr.search.source + '/' + lr.search.items + '条 ' + (lr.search.ms || 0) + 'ms') : '';
+          info('本地闲聊[' + chKey + '](' + lr.model + ' ' + lr.ms + 'ms' + webTag + '): ' + lr.text.slice(0, 40));
+          return;
+        }
+      } catch (e) {
+        warn('本地闲聊失败，回落大模型: ' + (e && e.message));
+      }
+    } else {
+      info('本地闲聊不接（' + judge.reason + '）-> 走 API');
+    }
+  }
+
+  // 【2026-10-25 老爹要求「QQ 还是接 API，小模型只干杂活」】
+  // 本地闲聊关了，但「联网搜索」是代码干的活（0 token、0.3~1.5s），不该跟着一起消失。
+  // 出 API 之前先判一次 searchIntent：只有天气/新闻/百科这类「外面的世界」才搜，
+  // 余额/名单/台账/本机路径一律不搜；搜到就把资料块拼进提示词，搜不到照原样走，绝不编。
+  try {
+    const sCfg = (CFG.localChat && CFG.localChat.search) || {};
+    if (sCfg.enabled !== false && LOCAL.searchIntent(raw, { search: sCfg })) {
+      const SEARCH = require(path.join(__dirname, '..', 'tools', 'websearch', 'search.cjs'));
+      const web = await SEARCH.search(raw, {
+        maxItems: Number(sCfg.maxItems) || 4,
+        timeoutMs: Number(sCfg.timeoutMs) || 9000,
+      });
+      if (web && web.ok && Array.isArray(web.items) && web.items.length) {
+        const blk = SEARCH.formatForPrompt(web, Number(sCfg.maxChars) || 900);
+        if (blk) {
+          task = task + '\n\n' + blk;
+          info('联网搜索（资料随提示词交给 API 大模型）: ' + web.source + '/' + web.items.length + '条 ' + (web.ms || 0) + 'ms');
+        }
+      } else {
+        info('联网搜索无结果，按原样交给大模型: ' + ((web && web.error) || '空'));
+      }
+    }
+  } catch (e) { warn('联网搜索失败，按原样走: ' + (e && e.message)); }
+
   info(`任务入队: from=${chKey} task="${task.slice(0, 60)}"（结果 -> ${replyTarget.type}:${replyTarget.id}；渠道会话 ${channelSession(chKey) || '首次将新建'}）`);
 
   // 只有在「群里下命令、结果却发去私聊」时，群里才补一句固定文案的知会
@@ -1036,7 +1796,7 @@ async function handleEvent(evt) {
       const used = Number((state.usage || {})[chKey] || 0);
       if (used >= budget) {
         info(`渠道 ${chKey} token 额度已用完（${used}/${budget}），拒绝本次任务`);
-        await send(`喵呜～本群的 token 额度已经用完啦（已用 ${used} / 上限 ${budget}），本喵先停下，等管理员给本群加额度再继续喵～`);
+        await send(`本群的 token 额度已经用完啦（已用 ${used} / 上限 ${budget}），我先停下，等管理员给本群加额度再继续～`);
         return;
       }
     }
@@ -1048,7 +1808,7 @@ async function handleEvent(evt) {
   const CS = CFG.chatStyle || {};
   const ackPhrases = (Array.isArray(CS.ackPhrases) && CS.ackPhrases.length)
     ? CS.ackPhrases
-    : ['嗯…让我看看喵～', '好哦，稍等本喵一下 (๑•̀ㅂ•́)و✧'];
+    : ['嗯…让我看看～', '好哦，稍等我一下 (๑•̀ㅂ•́)و✧'];
   const ackDelayMs = Number.isFinite(Number(CS.ackDelayMs)) ? Number(CS.ackDelayMs) : 9000;
   let ackTimer = null;
   if (CS.enabled !== false && ackDelayMs >= 0) {
@@ -1056,7 +1816,7 @@ async function handleEvent(evt) {
     // 所以在 ackDelayMs 上下浮动 35%，再叠 0~900ms 抖动。
     const jittered = Math.max(600, Math.round(ackDelayMs * (0.65 + Math.random() * 0.7) + Math.random() * 900));
     ackTimer = setTimeout(() => {
-      send(pickRandom(ackPhrases) || '嗯…').catch(() => {});
+      send(SPEECH.pickRandom(ackPhrases) || '嗯…').catch(() => {});
     }, jittered);
     if (ackTimer.unref) ackTimer.unref();
   }
@@ -1065,7 +1825,7 @@ async function handleEvent(evt) {
   // 用户看到的就是「机器人又不回我了」。但报进度也要像人：延迟 + 随机措辞。
   const progressPhrases = (Array.isArray(CS.progressPhrases) && CS.progressPhrases.length)
     ? CS.progressPhrases
-    : ['还在弄喵～再等我一下下 (´･ω･`)', '这个有点慢喵…本喵还在跑 (ฅ´ω`ฅ)'];
+    : ['还在弄～再等我一下下 (´･ω･`)', '这个有点慢…我还在跑 (´･ω･`)'];
   const progressDelayMs = Number.isFinite(Number(CS.progressDelayMs)) ? Number(CS.progressDelayMs) : 75000;
   const progressIntervalMs = Math.max(30000, Number(CS.progressIntervalMs) || 90000);
   const nudge = setInterval(() => {
@@ -1073,7 +1833,7 @@ async function handleEvent(evt) {
     if (leaseWaitStartedAt) return;
     if (Date.now() - t0 < progressDelayMs) return;
     const s = Math.round((Date.now() - t0) / 1000);
-    const raw = String(pickRandom(progressPhrases) || '还在跑喵～');
+    const raw = String(SPEECH.pickRandom(progressPhrases) || '还在跑～');
     const line = raw.indexOf('{seconds}') >= 0 ? raw.split('{seconds}').join(String(s)) : (raw + '（已 ' + s + ' 秒）');
     send(line).catch(() => {});
   }, progressIntervalMs);
@@ -1087,8 +1847,8 @@ async function handleEvent(evt) {
   } catch (e) {
     // 【2026-10-22】内部错误只进日志；给老爹的永远是一句像人的话（旧版会把英文报错原样发出）。
     error('DSH 执行失败（只进日志）: ' + e.message);
-    const fp = (CFG.chatStyle && Array.isArray(CFG.chatStyle.failPhrases) && CFG.chatStyle.failPhrases.length) ? CFG.chatStyle.failPhrases : ['喵呜…本喵卡住了，没办成。'];
-    answer = personalize(pickRandom(fp), addr);
+    const fp = (CFG.chatStyle && Array.isArray(CFG.chatStyle.failPhrases) && CFG.chatStyle.failPhrases.length) ? CFG.chatStyle.failPhrases : ['唔…我卡住了，没办成。'];
+    answer = personalize(SPEECH.pickRandom(fp), addr);
   } finally {
     clearInterval(nudge);
     // 结果已经出来了：把还没说出口的「嗯…让我看看」取消掉，别在答案之后再补一句。
@@ -1099,9 +1859,33 @@ async function handleEvent(evt) {
   if (answer && typeof answer === 'object') {
     // 会话文件不见了这类事，用户只需要知道「线断了」+ 一句怎么办，不需要看路径与内部原因。
     warn('本次未执行（只进日志）: ' + (answer.reason || JSON.stringify(answer)));
-    answer = personalize('喵呜…本喵这条对话线好像断掉了，要老爹让本喵重新开一条吗喵？', addr);
+    answer = personalize('唔…这条对话线好像断掉了，要老爹让我重新开一条吗？', addr);
   }
-  if (typeof answer !== 'string') answer = String(answer == null ? '喵…本喵没说出话来。' : answer);
+  if (typeof answer !== 'string') answer = String(answer == null ? '唔…我没说出话来。' : answer);
+
+  // 【2026-10-24 活人感】像 AI 的话不直接发出去：先过「AI 味」门。
+  // 处置分两级：①只删套话（安全，不动内容）；②纯闲聊才让她重说一次 ——
+  // **含数字/名单/路径的回复一律不重写**（名字被改一个字，比像 AI 严重得多）。
+  try {
+    const g1 = ((CFG.aliveness || {}).enabled === false) ? { ok: true, text: answer, flags: [], restyle: false } : SPEECH.gate(answer);
+    if (!g1.ok && g1.restyle) {
+      info('活人感：这条太像 AI（' + g1.flags.join(',') + '），让她重说一次');
+      const reHint = SPEECH.restyleHint(g1.text)
+        + '\n【刚才对方说的是（别复述它，只是让你知道在聊什么）】' + String(task || '').slice(0, 120);
+      const re = await runOnce(reHint, 60000);
+      const g2 = re ? SPEECH.gate(re) : null;
+      if (g2 && g2.text && String(g2.text).trim()) {
+        answer = String(g2.text).trim();
+        info('活人感：重说完成（' + (g2.ok ? '通过' : '仍有 ' + g2.flags.join(',') + '，用裁切版') + '）');
+      } else {
+        answer = g1.text;
+        info('活人感：重说没拿到话，用裁切版');
+      }
+    } else if (g1.text !== answer) {
+      answer = g1.text;
+      info('活人感：删掉套话（' + g1.flags.join(',') + '）');
+    }
+  } catch (e) { warn('活人感处理失败（按原文发出）: ' + (e && e.message)); }
 
   const secs = ((Date.now() - t0) / 1000).toFixed(0);
   info(`任务完成，用时 ${secs}s，输出 ${answer.length} 字`);
@@ -1109,19 +1893,19 @@ async function handleEvent(evt) {
   // 【用户要求 2026-10-19】像人一样回：能一句话就一句话，内容多就拆成几条短消息，
   // 名单/表格这类结构化内容整段发（拆了就没法抄）。切分逻辑在 humanize.cjs，有单测钉着。
   const splitCfg = (CS && CS.bubbleSplit) ? CS.bubbleSplit : CS;
-  const bubbles = planBubbles(answer, splitCfg);
+  const bubbles = SPEECH.bubbles(answer);
   info(`回复排版: ${bubbles.length} 条（${bubbles.map((b) => b.length).join('/')} 字）`);
-  const gapRaw = Number((splitCfg || {}).gapMs);
-  const gap = Number.isFinite(gapRaw) ? gapRaw : 650;
-  // 【2026-10-22 活人感】条与条之间的停顿按「这条有多长」算（打字速度 ~60ms/字），
-  // 再叠 ±30% 抖动：短句几乎立刻跟上，长句要喘口气，跟真人打字节奏一致。
-  const typingRaw = Number((splitCfg || {}).typingMsPerChar);
-  const typingMs = Number.isFinite(typingRaw) ? typingRaw : 60;
-  const gapFor = (t) => Math.max(300, Math.min(3200, Math.round(String(t || '').length * typingMs * (0.7 + Math.random() * 0.6))));
+  // 【2026-10-30 人味节奏·rhythm.cjs】原来的「字长 × 60ms」只算了打字时间：
+  // 没有「看到消息先想一下」的开口延迟，也没有打长句时的卡壳与呼吸。
+  // 真人聊天有一半像人是在**时间**里，不只是在文字里。参数在 chatStyle.rhythm。
+  const rhythmCfg = (CS && CS.rhythm) || {};
+  const gapFor = (t) => SPEECH.gap(t);
   const midChance = Number(CS && CS.stickerMidChance);
   let midStickerSent = false;
+  const openMs = SPEECH.opening(task);
+  if (openMs > 0) { info('人味节奏：先想 ' + openMs + 'ms 再开口'); await sleep(openMs); }
   for (let i = 0; i < bubbles.length; i++) {
-    if (i > 0) await sleep(gapFor(bubbles[i - 1]) + Math.random() * 200);
+    if (i > 0) await sleep(gapFor(bubbles[i - 1]));
     await send(bubbles[i]);
     // 偶尔在两条之间插一张表情，像人聊天时随手甩个图（只插一次，且只在真的分条时）
     if (!midStickerSent && bubbles.length >= 2 && i === 0 && Number.isFinite(midChance) && Math.random() < midChance) {
@@ -1134,6 +1918,8 @@ async function handleEvent(evt) {
   try {
     state.lastReply = state.lastReply || {};
     state.lastReply[chKey] = bubbles.join(' / ').slice(0, 120);
+    // 【2026-10-24 养成自己】只从**她自己发出去的话**里学口癖与自称 —— 不学对方，防被诱导成复读机。
+    state.growth = GROW.absorbSelf(state.growth, bubbles.join(' '), Date.now());
     saveState(state);
   } catch (_) {}
 
@@ -1237,6 +2023,22 @@ async function resolveVoices(message) {
   return out;
 }
 
+// ---------------------------------------------------------------- 视频接收
+// 【2026-10-31 老爹要求】QQ 视频要让 Agent 真的能「看懂」。
+// 编排（挑源 / get_file / 落盘 / 拼人话）在 video-inbox.cjs 里，那边能单测；
+// 这里只做依赖注入。see-video 也是惰性 require：ffmpeg 缺失不影响桥接整体启动。
+const VIDEO = require('./plugins/videoinbox');
+async function resolveVideos(message) {
+  return VIDEO.resolveVideos(message, {
+    callApi,
+    warn,
+    info,
+    inboxDir: INBOX_DIR,
+    videoCfg: CFG.video || {},
+    dshHome: CFG.dshHome,
+  });
+}
+
 // 按时清理：inbox 里超过 7 天的目录整目录删掉（默认保留 7 天）
 function cleanInbox(maxDays) {
   const days = Number(maxDays) > 0 ? Number(maxDays) : 7;
@@ -1332,7 +2134,7 @@ async function sendVoice(send, text, kind) {
   if (!r.file) { info('语音跳过(' + kind + '): ' + (r.error || 'no-file')); return false; }
   try {
     await send([{ type: 'record', data: { file: 'base64://' + require('fs').readFileSync(r.file).toString('base64') } }]);
-    info('已发送语音(' + kind + '): ' + path.basename(r.file) + '（' + r.engine + '）');
+    info('已发送语音(' + kind + '): ' + path.basename(r.file) + '（' + r.engine + '）' + (r.spoken && r.spoken !== text ? ' ← 念的是「' + r.spoken + '」' : ''));
     // 【2026-10-19】原声彩蛋：按概率再补一条她从游戏里说过的原声（不是合成，是真的她）
     try {
       await maybeOriginalClip(send, kind, text);
@@ -1350,7 +2152,7 @@ async function sendVoice(send, text, kind) {
 // 纪律：只发最近没发过的那批，且频率低（默认 25%），否则会变成复读机。
 function moodOf(text) {
   const t = String(text || '');
-  if (/[!！]|喵～|喵呜|呀|啦|嘿嘿|♪|w{2,}/.test(t)) return 'excited';
+  if (/[!！]|呀|啦|哦|嘿+嘿|♪|w{2,}|～|喵/.test(t)) return 'excited';
   if (/抱歉|对不起|呜|哭|难过|算了|嗯…|.../.test(t)) return 'soft';
   return 'normal';
 }
@@ -1478,7 +2280,7 @@ async function sendSticker(send, kind) {
     if (!files.length) { warn('表情包候选为空: ' + dir); return false; }
     const recent = (state.stickers && Array.isArray(state.stickers.recent)) ? state.stickers.recent : [];
     const fresh = files.filter((f) => recent.indexOf(path.basename(f)) < 0);
-    const pick = pickRandom(fresh.length ? fresh : files);
+    const pick = SPEECH.pickRandom(fresh.length ? fresh : files);
     if (!pick) return false;
     const abs = pick.replace(/\\/g, '/');
     await send('[CQ:image,file=file:///' + abs + ']');
@@ -1502,7 +2304,7 @@ function splitMessage(text, size) {
 }
 
 // ---------------------------------------------------------------- 调 DSH（固定会话）
-// 【2026-10-09】按渠道的 token 上限（键是 chKey，如 group:100000001）。
+// 【用户要求 2026-10-09】按渠道的 token 上限（键是 chKey，如 group:1126823224）。
 // 【2026-10-22】CLI 的 --json stdout 与会话日志用了两套名字：
 //   stdout： {"type":"status","phase":"turn_end","reason":{...}}
 //   日志：   {"type":"turn/end","data":{"reason":{...}}}
@@ -1578,7 +2380,7 @@ function pump() {
   const sid = channelSession(chKey);
   const useJson = CFG.useJsonEvents !== false; // 【2026-10-09】用 --json 事件流统计 token 用量
   // 【2026-10-22 活人感·反重复】把「上一次回的原话」喂回去，要求这次换开场、换句式。
-  // 模型在没有提示时最爱复用同一套开头（「找到啦老爹～」「嗯…让我看看喵～」），
+  // 模型在没有提示时最爱复用同一套开头（「找到啦老爹～」「嗯…让我看看～」），
   // 一条两条看不出来，连着十条就像模板。
   const lastReplyText = String(((state.lastReply || {})[chKey]) || '');
 
@@ -1622,16 +2424,16 @@ function pump() {
   // 渠道说明：让这条会话知道自己面对的是谁。群里的回复部员都看得到，
   // 所以公开渠道只放公开内容；私聊才是主人自己的事。
   const isGroupCh = chKey.startsWith('group:');
-  // 【可配置】每个渠道可以额外注入一段「本渠道职责」说明（channelContext，键 = group:<群号> / private:<QQ号>）。
-  // 桥接本身不假设任何具体业务：留空就只有下面这句通用的公开/私密边界。
-  const chCtx = (CFG.channelContext && CFG.channelContext[chKey]) ? String(CFG.channelContext[chKey]).trim() : '';
-  const ctxLine = chCtx ? ('\n【本渠道职责】' + chCtx) : '';
   const chLine = isGroupCh
-    ? `【当前渠道】QQ 群 ${chKey.slice(6)}（公开渠道：群里的人都能看到你的回复，所以只放这个群该公开的内容 —— 通知、名单、公告这类；不要贴电脑上的文件路径、进程、私事，也不要提其它渠道的对话）。` + ctxLine
+    ? `【当前渠道】QQ 群 ${chKey.slice(6)}（公开渠道：群里的部员都能看到你的回复，所以只放这个群/这次活动该公开的内容 —— 名单、通知、宣传这类；不要贴电脑上的文件路径、进程、私事，也不要提其它渠道的对话）。` +
+      '\n【本群职责】这是文艺部的工作群。群里的聊天记录会自动留档到 qq-bridge/activity/raw/。' +
+      '凡是出现「活动、报名、名单、方阵、加分、排练、场地、时间」这类内容，除了回答，还要主动把它记进活动台账：' +
+      '规程写在 C:\\Users\\33848\\.deepseekharness\\activity-ledger\\PLAYBOOK.md，照它做（先读再动手）；' +
+      '台账数据是 activity-ledger/ledger.json，改完必须跑 build_ledger.py 重建桌面《活动记录表.xlsx》。'
     : (senderIsMasterTask
-        ? '【当前渠道】与老爹的 QQ 私聊（只有老爹看得到，可以谈电脑上的文件、路径、操作细节）。' + ctxLine
-        : '【当前渠道】与{ADDR}的 QQ 私聊（只有对方看得到；正常聊天、办事都可以，但不要外泄老爹的隐私与这台电脑的内部细节）。' + ctxLine);
-  // 【2026-10-12】按渠道注入任务用途边界（例如某个群只开放办公/文档类任务）；
+        ? '【当前渠道】与老爹的 QQ 私聊（只有老爹看得到，可以谈电脑上的文件、路径、操作细节）。'
+        : '【当前渠道】与{ADDR}的 QQ 私聊（只有对方看得到；正常聊天、办事都可以，但不要外泄老爹的隐私与这台电脑的内部细节）。');
+  // 【用户要求 2026-10-12】按渠道注入任务用途边界（文艺部群只对部员开放办公/文档类任务）；
   // 主人本人的任务照旧 —— 不受该边界限制。
   const scopeText = (CFG.channelScopes && CFG.channelScopes[chKey]) ? CFG.channelScopes[chKey] : '';
   const scopeLine = (scopeText && !senderIsMasterTask) ? ('\n【本渠道任务边界】' + scopeText) : '';
@@ -1641,44 +2443,25 @@ function pump() {
   // 【用户要求 2026-10-19】像人一样说话：把「说话方式」写进提示词（不是事后改写），
   // 明确禁止「收到/会话/进程」这类机器话；具体文案在 config 的 chatStyle.promptBlock。
   const chatCfg = CFG.chatStyle || {};
-  const talkBlock = (chatCfg.enabled !== false && chatCfg.promptBlock) ? ('\n' + chatCfg.promptBlock) : '';
-  // 【2026-10-22 老爹要求】称呼三档：老爹本人叫「老爹」；其他人男的叫「哥哥」、女的叫「姐姐」、
-  // 看不出来叫「同学」。senderIsMasterTask 之外的称呼由 handleMessage 解析后传进来（item.addr），
-  // 没传就退回配置里的默认值 —— 任何时候都不会再出现「主人」这个旧称呼。
-  // 【2026-10-21 老爹要求】人格卡：追加在既有提示词后面，不覆盖原有风格块。
-  let personaCard = '';
-  try {
-    const pf = path.join(BASE, 'persona.md');
-    if (fs.existsSync(pf)) personaCard = '\n' + fs.readFileSync(pf, 'utf8').trim() + '\n';
-  } catch (_) {}
+  // 【2026-10-30 统一】人格注入整块交给插件 plugins/speech —— 「她是谁」和「她怎么说」从此是同一个包。
+  // 插件内部：人格卡(persona.md) + 语气约束(promptBlock) + 上次回复 + 心情 + 自我 + 关系 + 身体 + 口癖 + 身份块 + 在场 + 渠道隔离，
+  // 全段各带 try/catch，任何一段失败只跳过那一段；最后统一做 {ADDR} 替换。
   const addr = senderIsMasterTask ? ADDR_MASTER : (item.addr || ADDR_DEFAULT);
-
-  const lastReplyHint = lastReplyText
-    ? ('\n【你上一次回的原话】' + lastReplyText.slice(0, 80) + '\n（这次别用同样的开场和句式，别复述同一句话；像接着聊下去，不像套模板。）')
-    : '';
-  // 【2026-10-22】此刻的心情 + 小账本：让她「今天和昨天不一样」，而不是一台稳定的复读机。
-  // 强度 1 只要一声「哼」，3 才会明显闹；闹脾气时正事照做（块里写死了这条）。
-  const PM2 = CFG.personaMood || {};
-  let moodText = '';
-  if (PM2.enabled !== false) {
-    try {
-      const nowMs = Date.now();
-      moodText += MOOD.moodBlock((state.moods || {})[chKey], nowMs, {
-        timeOfDay: MOOD.timeOfDayMood(nowMs, PM2.quietHours),
-      });
-      moodText += MOOD.grievanceBlock((state.grievances || {})[chKey], nowMs);
-    } catch (_) {}
-  }
-  // 【2026-10-22 自我状态】此刻的你：第几天、累不累、对这个人的印象、心里挂着的事、上次出过的岔子。
-  // selfBlock 末尾写死了「不是事实来源」：数字/名单/路径一律以工具查到的为准。
-  let selfText = '';
-  try { selfText = '\n' + SELF.selfBlock(state.self, chKey, Date.now()) + '\n'; } catch (_) {}
-  const head = ((style.enabled && style.promptPrefix ? style.promptPrefix + '\n' : '') + chLine + senderLine + scopeLine + talkBlock + lastReplyHint + moodText + selfText +
-               '\n【渠道隔离】本渠道是与其它渠道彼此独立的会话，不要引用其它渠道里的对话内容。' + personaCard).replace(/\{ADDR\}/g, addr)
-                // 兼容旧写法：若某段文案还硬写着「称呼对方「老爹」」，也只换这一处称呼
-                .replace(/称呼对方「老爹」/g, '称呼对方「' + addr + '」');
+  const head = SPEECH.promptCard({
+    state, chKey, addr,
+    chatCfg, styleCfg: style, personaMoodCfg: CFG.personaMood, relationCfg: CFG.relation,
+    lastReplyText, chLine, senderLine, scopeLine,
+    personaFile: path.join(BASE, 'persona.md'),
+  }).text;
   const sense = sensesBlock(Date.now());
-  args.push(head + (sense ? '\n\n' + sense : '') + '\n\n【本次任务】\n' + task);
+  const dig = digestBlock(Date.now());
+  const conv = convBlock(chKey, Date.now());
+  // 【2026-11-09】群渠道带上「刚才群里说过的话」（逐字历史；长了是小模型压的要点 + 末尾原话）。
+  let ghBlock = '';
+  if (isGroupCh) {
+    try { const ghLines = ((GROUP_HIST.cache.get(chKey.slice(6)) || {}).lines || ''); if (ghLines) ghBlock = '\n\n【群里刚才说过的话（逐字，读自群历史）】\n' + ghLines; } catch (_) {}
+  }
+  args.push(head + (conv ? '\n\n' + conv : '') + (dig ? '\n\n' + dig : '') + (sense ? '\n\n' + sense : '') + ghBlock + '\n\n【本次任务】\n' + task);
 
   info(`调用 DSH: ch=${chKey} session=${sid || '(新建)'} args=${args.length}`);
   // 拍快照：现在已存在哪些会话目录（新出现的那个就是这次的）
@@ -1698,7 +2481,7 @@ function pump() {
       DSH_PERMISSION_MODE: process.env.DSH_PERMISSION_MODE || 'danger-full-access',
       // 【2026-10-22 实测】百炼（dashscope.aliyuncs.com）是国内端点，而本机 HTTPS_PROXY 指向
       // 127.0.0.1:7890：代理一挂，headless 请求就全变成 `dsh: TRANSPORT: Connection error.`
-      // （18:32 连续三次，用户看到的是「本喵走神了一下下」）。这里显式把国内模型端点排除出代理，
+      // （18:32 连续三次，用户看到的是「我走神了一下下」）。这里显式把国内模型端点排除出代理，
       // 其它外网仍按老爹的要求走节点。
       NO_PROXY: [process.env.NO_PROXY, process.env.no_proxy, 'dashscope.aliyuncs.com', 'aliyuncs.com', 'localhost', '127.0.0.1', '::1'].filter(Boolean).join(','),
       // 【2026-10-07】让 QQ 机器人也走 PTC（与桌面端默认模式一致）：两侧合成出的
@@ -1836,7 +2619,7 @@ function pump() {
         info(`token 用量: ${chKey} +${taskUsage} -> ${state.usage[chKey]}`);
         const budget0 = channelBudget(chKey);
         if (budget0 && prev < budget0 && state.usage[chKey] >= budget0) {
-          try { item.notify && item.notify(`喵呜～本群的 token 额度已经用到了 ${state.usage[chKey]} / ${budget0}，到上限本喵就先停下啦，请留意喵～`); } catch (_) {}
+          try { item.notify && item.notify(`本群的 token 额度已经用到了 ${state.usage[chKey]} / ${budget0}，到上限我就先停下啦，请留意～`); } catch (_) {}
         }
       }
     }
@@ -1853,10 +2636,10 @@ function pump() {
     if (rawDetail) warn('DSH 失败细节（只进日志，不进用户消息）: ' + rawDetail);
     const failPhrases0 = (CFG.chatStyle && Array.isArray(CFG.chatStyle.failPhrases) && CFG.chatStyle.failPhrases.length)
       ? CFG.chatStyle.failPhrases
-      : ['喵呜…本喵刚刚脑子断线了一下，没答上来。老爹再说一遍好不好 (´･ω･`)'];
+      : ['唔…我刚才脑子断线了一下，没答上来喵。老爹再说一遍好不好 (´･ω･`)'];
     let answer = leaseBlocked
       ? '机器人会话一直被桌面端占用（同一个会话只能被一个进程写），已等待约 10 分钟仍写不进去。请在桌面端切走或关闭这个会话，或重启桌面端后再发一次。'
-      : (failed ? personalize(pickRandom(failPhrases0), addr) : (useJson ? jsonAnswer : plainAnswer));
+      : (failed ? personalize(SPEECH.pickRandom(failPhrases0), addr) : (useJson ? jsonAnswer : plainAnswer));
 
     // 【2026-10-22 修复·核心】失败回合绝不能装作成功。
     // 实测 05:45–05:51：模型侧三次 TRANSPORT 断线，CLI 照样 exit 0，旧实现把半截文本当答案
@@ -1874,11 +2657,43 @@ function pump() {
         return;
       }
       warn('重试 ' + maxRetry + ' 次仍不通（' + rawDetail + '）→ 回一句实话，不发任何内部细节');
+      // 【2026-11-16】失败兜底换代：重试耗尽仍失败时，若本轮输入峰值已过阈值、或会话目录已膨胀到
+      // 压垮窗口的程度，就把该渠道解绑换代——否则「失败就不换代、不换代就继续失败」会永久卡死
+      // （实测：一个 3.2MB 的毒会话让每轮 exit=1、token 用量近百万，而换代只在成功轮执行）。
+      if (RECYCLE_ON && !leaseBlocked && channelSession(chKey)) {
+        try {
+          const sidNow = channelSession(chKey);
+          const peakHit = taskInputPeak >= RECYCLE_MAX_INPUT;
+          let sizeHit = false;
+          const maxBytes = Number(RECYCLE.failRecycleBytes) > 0 ? Number(RECYCLE.failRecycleBytes) : 1572864; // 1.5MB
+          try {
+            const dir = sessionDirOf(sidNow);
+            if (dir) {
+              let tot = 0;
+              const walk = (p) => {
+                for (const e of fs.readdirSync(p, { withFileTypes: true })) {
+                  const q = path.join(p, e.name);
+                  if (e.isDirectory()) walk(q);
+                  else { try { tot += fs.statSync(q).size; } catch (_) {} }
+                }
+              };
+              walk(dir);
+              sizeHit = tot > maxBytes;
+            }
+          } catch (_) {}
+          if (peakHit || sizeHit) {
+            const r = recycleChannel(chKey, sidNow, { reason: 'fail-recycle', inputTokens: taskInputPeak, task: String(task || '').slice(0, 60) });
+            info('失败后强制换代（解卡）: ' + JSON.stringify(r) + ' peakHit=' + peakHit + ' sizeHit=' + sizeHit);
+          }
+        } catch (e) { warn('失败后换代异常（不影响本次回复）: ' + (e && e.message)); }
+      }
     }
 
     // 【2026-10-22 自我状态】每轮收尾推进「自己」：时间流逝、疲惫，偶尔自己冒出一个念头。
     try {
       state.self = SELF.tick(state.self, Date.now(), {});
+      try { tickBody(Date.now()); } catch (_) {}
+      state = INNER.tick(state, Date.now()) || state;
       if (Math.random() < 0.35) {
         const th = SELF.think(state.self, Date.now(), {});
         if (th) info('我自己想到一件事（' + th.kind + '）: ' + th.text);
@@ -1895,8 +2710,8 @@ function pump() {
         const r = recycleChannel(chKey, channelSession(chKey), { reason: reason, inputTokens: taskInputPeak, ageHours: RECYCLE_MAX_AGE_H, task: String(task || '').slice(0, 60) });
         if (RECYCLE.notify !== false && item.notify) {
           const msg = (reason === 'age')
-            ? '喵～这条线已经聊了 ' + RECYCLE_MAX_AGE_H + ' 小时啦，本喵换条新线接着说（之前的事都还记得的说）(ฅ´ω`ฅ)'
-            : '喵～本喵这条对话线记性装满了，刚换了一条新的（记忆都还在的说），接着说就好啦 (ฅ´ω`ฅ)';
+            ? '这条线已经聊了 ' + RECYCLE_MAX_AGE_H + ' 小时啦，我换条新线接着说（之前的事都还记得）'
+            : '这条对话线记性装满了，刚换了一条新的（记忆都还在），接着说就好啦';
           try { item.notify(msg); } catch (_) {}
         }
         info('会话换代结果: ' + JSON.stringify(r));
@@ -1919,8 +2734,54 @@ function pump() {
 }
 
 info('================ dsh-qq-bridge start ================');
+// 【2026-10-24 检查修复】心跳要**立刻**写一次：否则重启后最多 30 秒内 heartbeat.json 还是旧 pid/旧 ts，
+// 3 分钟一次的看门狗一旦落在这个窗口里就会判「bridge 死了」并拉起新实例（新实例又被单实例挡回）。
+// 实测日志里出现过 17 次「已有桥接实例在跑」，就是它。
+try { writeHeartbeat(); } catch (_) {}
+
+// 【2026-10-29 修复】pump 状态机卡死自愈。
+// 现场：2026-10-29 09:51:42Z（本地 17:51）「任务入队」之后，再也没有出现过「调用 DSH」；
+// 随后即使 NapCat 在 17:59 恢复、WS 重连成功，桥接依旧一声不响 —— 队列里的任务永远不动。
+// 判据很干净：running=true 但**根本没有子进程**、队列非空 ⇒ 状态机被留在「正在跑」的位置上，
+// 之后每条新消息都只会排队。这里每 30 秒校正一次，把这种残局复位并立刻重跑。
+{
+  const _guard = setInterval(() => {
+    try {
+      const noChild = !current || !current.child;
+      const ageMs = current && current.startedAt ? (Date.now() - current.startedAt) : 0;
+      if (queue.length > 0 && running && noChild && ageMs > 15000) {
+        warn('pump 状态机卡住（running=true 但没有子进程，队列 ' + queue.length + ' 条，已 ' +
+          Math.round(ageMs / 1000) + 's）-> 复位并重跑');
+        running = false;
+        current = null;
+        pump();
+      }
+    } catch (_) {}
+  }, 30000);
+  if (_guard.unref) _guard.unref();
+}
 info(`DSH 会话: ${state.sessionId || '(首次运行将新建)'}`);
+info(`群搭话全接收: ${((CFG.groupChime || {}).openGroups || []).join(',') || '(无)'}  单群覆盖: ${Object.keys((CFG.groupChime || {}).perGroup || {}).join(',') || '(无)'}`);
 info(`触发词: "${CFG.triggerWord}"  主人: ${CFG.masterQQ || '(未设)'}  授权群: ${CFG.allowedGroups.join(',') || '(无)'}  全员触发群: ${(CFG.openTriggerGroups || []).join(',') || '(无)'}  token限额: ${Object.keys(CFG.channelTokenBudget || {}).length ? JSON.stringify(CFG.channelTokenBudget) : '(无)'}  任务边界: ${Object.keys(CFG.channelScopes || {}).length ? Object.keys(CFG.channelScopes).join(',') : '(无)'}  授权私聊: ${CFG.allowedPrivateUsers.join(',') || '(无)'}`);
+// 【2026-10-24】把本地模型与联网搜索的生效状态打进启动日志 —— 排查时一眼能看出
+// 「配置改了没生效」还是「生效了但没命中判据」，别只靠翻代码。
+try {
+  const _lc = CFG.localChat || {};
+  const _s = (_lc.search || {});
+  const _on = _lc.enabled === true;
+  // 【2026-10-25】联网搜索已从「本地闲聊专用」解耦：本地闲聊关了它也照常工作 ——
+  // 出 API 前由代码搜好资料块拼进提示词。日志必须报「它自己的开关」，不能跟着本地闲聊一起显示成关。
+  const _sOn = _s.enabled !== false;
+  // 【2026-10-25】消息梳理（本地模型）也要报最终状态：开没开、跑过哪些群、什么时候跑。
+  try {
+    const dg = state.digests || {};
+    const rows = Object.keys(dg).map((g) => g + ' ' + (dg[g] || {}).date).filter((x) => x.indexOf('undefined') < 0);
+    info('消息梳理: 开（本地 ' + (process.env.DIGEST_MODEL || 'qwen2.5:7b-instruct') + '；每天 22 点后跑一次，面板可手动；已有 ' + (rows.length ? rows.join('、') : '无') + '）');
+  } catch (_) {}
+  info('本地闲聊: ' + (_on ? '开（' + (_lc.model || '?') + '）' : '关（全部走 API）') +
+    '  联网搜索: ' + (_sOn ? '开（天气=中国天气网/知识=百科/新闻=热搜/其余=必应RSS；' +
+      '条数 ' + (Number(_s.maxItems) || 4) + '，超时 ' + (Number(_s.timeoutMs) || 9000) + 'ms；命中就把资料随提示词交给 API 大模型）' : '关'));
+} catch (_) {}
 // 【2026-10-20 主人要求「记得按时清理」】启动清一次，之后每 6 小时清一次 inbox 旧图。
 try { cleanInbox(Number(CFG.imageKeepDays) || 7); } catch (_) {}
 try { cleanOneShotSessions(1); } catch (_) {}
@@ -1931,8 +2792,67 @@ if (process.argv.indexOf('--selftest') < 0) {
   connect();
   startProactive();
 
+// 【2026-10-27 修复·真因】消息梳理（本地模型）原来只在内在时钟 tick 里、且要求 hh>=22：
+// 10-26 实测整天 0 次（state.digests 与 digestTried 都停在 10-25），因为 tick 是 20 分钟一次、
+// 而 22 点后桥接重启了 5 次（23:00/23:19/23:23/23:27/23:42），每次都把计时清零 ——
+// 触发窗口全被重启吃掉，机制看着「开着」，实际一次没跑。
+// 修法：启动满 90 秒补跑一次，判据只看数据不看小时 —— 今天有留档且没梳理过就补今天，否则补昨天。
+async function digestCatchUp() {
+  const groups = Array.isArray(CFG.activityGroups) ? CFG.activityGroups : [];
+  if (!groups.length) return;
+  const ymd = (d) => d.toLocaleDateString('sv-SE');           // 本地 YYYY-MM-DD
+  const now = new Date();
+  const days = [ymd(now), ymd(new Date(now.getTime() - 86400000))];
+  for (const d of days) {
+    if (!fs.existsSync(path.join(BASE, 'activity', 'raw', d + '.jsonl'))) continue;
+    const pending = groups.some((g) => {
+      const prev = (state.digests || {})[g] || {};
+      const tried = (state.digestTried || {})[g];
+      return prev.date !== d && tried !== d;
+    });
+    if (!pending) continue;
+    info('消息梳理补跑：' + d + '（启动检查发现该日未梳理）');
+    await digestToday(false, d);
+  }
+}
+setTimeout(() => {
+  digestCatchUp().catch((e) => warn('消息梳理补跑异常: ' + (e && e.message)));
+}, 90 * 1000);
+
 // 【2026-10-23 情感】没人说话时她也在想事：每 20 分钟推进自我状态、偶尔自己冒一个念头、跨天写一句日记。
 // 这是「电子生命」与「一问一答的机器人」最可验证的差别：静止时仍有内部变化。
+// 【2026-10-30 老爹要求「她的日记也要有灵魂」】
+// 为什么不用 SELF.writeDiary 直接写：那一版是纯代码拼装，事实准但没有第一人称的温度。
+// 现在每天先让模型用她自己的口吻写 2~4 句（素材只给 state 里的真东西），
+// 失败/超时/校验不过就回落模板 —— 保证「每天一定有一篇日记」，永不空着。
+let diaryBusy = false;
+async function writeDiarySmart() {
+  if (diaryBusy) return null;
+  if (SELF.diaryDoneToday(state.self, Date.now())) return null;
+  diaryBusy = true;
+  try {
+    const now = Date.now();
+    const m = (state.moods || {})['private:' + String(CFG.masterQQ || '')] || {};
+    const mood = m.mood || 'calm';
+    // material() 取心情要用老爹那条私聊的 key；state.json 里没有 masterQQ 字段，这里补上（幂等）
+    state.masterQQ = String(CFG.masterQQ || state.masterQQ || '');
+    let body = null;
+    try { body = await DIARY.compose(state, now); } catch (_) { body = null; }
+    // 等待期间可能被别处写过（面板/手动），二次判重
+    if (SELF.diaryDoneToday(state.self, now)) return null;
+    const text = body || SELF.diaryText(state.self, now, mood);
+    const line = SELF.pushDiary(state.self, now, text, mood, !!body);
+    saveState(state);
+    info('日记' + (body ? '（她自己写的）' : '（模板兜底，模型没写出来）') + '：' + line);
+    const saved = SELF.appendLife(line, now);
+    if (saved) info('生平已记：' + String(saved).slice(0, 60));
+    return line;
+  } catch (e) {
+    warn('写日记异常: ' + (e && e.message));
+    return null;
+  } finally { diaryBusy = false; }
+}
+
 let innerTicks = 0;
 function startInnerLife() {
   // 启动就先取一次身体和一眼屏幕：让她一醒来就知道自己在哪。
@@ -1942,27 +2862,212 @@ function startInnerLife() {
   const timer = setInterval(() => {
     try {
       state.self = SELF.tick(state.self, Date.now(), {});
-      const m = (state.moods || {})['private:' + String(CFG.masterQQ || '')] || {};
-      const line = SELF.writeDiary(state.self, Date.now(), m.mood || 'calm');
-      if (line) {
-        info('日记：' + line);
-        // 【2026-10-23 完整生命】日记同时写进她自己的生平文件：一天一条、只追加，
-        // 下几轮会作为「你自己的生平」注入她的提示词 —— 这样她真有可回溯的历史。
-        const saved = SELF.appendLife(line, Date.now());
-        if (saved) info('生平已记：' + String(saved).slice(0, 60));
-      }
+      // 【2026-10-30】日记改由她自己写（模型，每天一次）：writeDiarySmart 内部先让模型写，
+      // 失败/超时/校验不过就回落 diaryText 模板，然后统一落 state + 桌面 txt + life.md。
+      // 不 await：这是后台事，不能拖住 20 分钟一次的内在时钟。
+      writeDiarySmart().catch(() => {});
       innerTicks += 1;
       if (innerTicks % 4 === 1) lookOnce('内在时钟').catch(() => {});
+      // 【2026-10-23】闲着就上网看看：频率与时段来自 CFG.browse（默认约 1 小时一次、7-24 点）。
+      {
+        const hh = new Date().getHours();
+        const bc = browseCfgNow();
+        if (bc.enabled && innerTicks % bc.everyTicks === 1 && inHourWindow(hh, bc.fromHour, bc.toHour)) {
+          browseWebOnce('闲下来').catch(() => {});
+        }
+        // 【2026-10-23 修复】learnOnce 以前只定义了、没有任何定时器调用它 ——
+        // 「她每 4 小时自己学一次」实际是句空话。这里真正接上，参数同样来自 CFG.learning。
+        const lc = learningCfgNow();
+        if (lc.enabled && innerTicks % lc.everyTicks === 0 && inHourWindow(hh, lc.fromHour, lc.toHour)) {
+          learnOnce().catch(() => {});
+        }
+        // 【2026-10-25 老爹要求「消息梳理全部交给小模型」】22 点后把当天留档的群消息梳理一遍：
+        // 本地 7B 分块读、归并成要点，云端 0 token；同一天只跑一次（state.digests[群].date 判重）。
+        if (hh >= 22) digestToday(false).catch((e) => warn('消息梳理异常: ' + (e && e.message)));
+      }
       if (innerTicks % 2 === 1) refreshBody().catch(() => {});
+      // 【2026-10-24 活人感】推进「她刚才在干嘛」：人有自己的事，不是待机的客服。
+      try {
+        const prevDoing = String((state.presence || {}).doing || '');
+        const p = SPEECH.tickPresence(state, Date.now(), {});
+        if (p.doing && p.doing !== prevDoing) info('她换了个事做：' + p.doing);
+      } catch (_) {}
+      // 【2026-10-24 养成自己】一天最多长一个小目标（来自她自己的心事/偏好，零模型调用）。
+      try {
+        state.growth = GROW.ensure(state.growth, Date.now());
+        const goal = GROW.goalsTick(state.growth, state.self, Date.now());
+        if (goal) info('她给自己定了个事（' + goal.text + '）');
+      } catch (_) {}
+      // 【2026-10-30 inner-life】推进自主内核：身体/关系/成长/冲动，面板与提示词都能读到她「活」的痕迹
+      state = INNER.tick(state, Date.now()) || state;
       if (Math.random() < 0.5) {
         const th = SELF.think(state.self, Date.now(), {});
         if (th) info('我自己的想法（' + th.kind + '）：' + th.text);
       }
+      // 【2026-11-03 自由时间】她自己的时间：门自己筛（开关/时段/每日上限/间隔/概率），
+      // 真正安全在环境层：独立 freedom profile(workspace-write)+cwd=her-space 关住写入，
+      // spawn 带 DSH_FREEDOM=1 冻结对外/提权工具。这里只是给她一个出手的机会，不 await。
+      try { FREEDOM.tick(CFG).catch(() => {}); } catch (_) {}
       saveState(state);
     } catch (e) { warn('内在状态推进失败: ' + (e && e.message)); }
   }, every);
   if (timer && typeof timer.unref === 'function') timer.unref();
+  // 【2026-10-23 面板】面板上的「让她学一次 / 上网看一眼」不能重启长驻进程，只能投信号文件；
+  // 这里每 5 秒看一眼，收到就删掉再执行（消费一次即失效，不会重复跑）。
+  const flagTimer = setInterval(() => {
+    try {
+      const learnFlag = path.join(BASE, 'memory', '.learn-now');
+      if (fs.existsSync(learnFlag)) {
+        fs.unlinkSync(learnFlag);
+        info('面板点了「让她学一次」');
+        learnOnce().catch(() => {});
+      }
+      const browseFlag = path.join(BASE, 'memory', '.browse-now');
+      if (fs.existsSync(browseFlag)) {
+        fs.unlinkSync(browseFlag);
+        info('面板点了「上网看一眼」');
+        browseWebOnce('面板').catch(() => {});
+      }
+      // 【2026-10-25】「现在梳理一下消息」：同样是信号文件、消费一次即失效。
+      // force=true 只跳过「今天已梳理」的判重，不跳过事实来源（仍然只读留档）。
+      const digFlag = path.join(BASE, 'memory', '.digest-now');
+      if (fs.existsSync(digFlag)) {
+        fs.unlinkSync(digFlag);
+        info('收到「现在梳理消息」的信号');
+        digestToday(true).catch((e) => warn('消息梳理异常: ' + (e && e.message)));
+      }
+      // 【2026-10-24 面板 v3】五官与日记也可以被面板按一下：同样是信号文件、消费一次即失效。
+      // 看屏幕：走 lookOnce（本地视觉模型一句话，结果进 state.perception.lastSight）。
+      const lookFlag = path.join(BASE, 'memory', '.look-now');
+      if (fs.existsSync(lookFlag)) {
+        fs.unlinkSync(lookFlag);
+        info('面板点了「看一次屏幕」');
+        lookOnce('面板').catch(() => {});
+      }
+      // 【2026-10-24 养成自己】「现在就说一句」：面板/人工投信号，桥接消费一次就删。
+      // 门照旧（安静时长/每日上限/静默时段/她的冲动），所以这只是「让她现在就评估一次」，
+      // 不是强行发一条 —— 她该不该说仍由她自己的状态决定。
+      const proFlag = path.join(BASE, 'memory', '.proactive-now');
+      if (fs.existsSync(proFlag)) {
+        fs.unlinkSync(proFlag);
+        info('收到「现在就说一句」的信号（门照旧评估）');
+        maybeProactive().catch((e) => warn('主动搭话异常: ' + (e && e.message)));
+      }
+      // 记日记：她一天只写一条（writeDiary 当天已有就返回 null），这里只负责推一把。
+      const journalFlag = path.join(BASE, 'memory', '.journal-now');
+      if (fs.existsSync(journalFlag)) {
+        fs.unlinkSync(journalFlag);
+        info('面板点了「记一句日记」');
+        try {
+          state.self = SELF.tick(state.self, Date.now(), {});
+          if (SELF.diaryDoneToday(state.self, Date.now())) {
+            info('今天已经写过日记了，这次只推进状态');
+          } else {
+            writeDiarySmart().catch(() => {});
+          }
+          saveState(state);
+        } catch (e) { warn('手动记日记失败: ' + (e && e.message)); }
+      }
+      // 【2026-11-03 自由时间】面板/人工投信号「现在就给她一段自由时间」：消费一次即失效。
+      const freedomFlag = path.join(BASE, 'memory', '.freedom-now');
+      if (fs.existsSync(freedomFlag)) {
+        fs.unlinkSync(freedomFlag);
+        info('收到「现在就自由一下」的信号（门：只保留开关/每日上限/冷却，其余跳过）');
+        FREEDOM.runFreeTime(CFG, { force: true }).then((r) => {
+          info('自由时间(手动) → ' + (r.ok ? '出了东西：' + String(r.summary || '').slice(0, 80) : '未执行/失败：' + r.reason));
+        }).catch((e) => warn('自由时间(手动)异常: ' + (e && e.message)));
+      }
+    // 【2026-10-25 面板 v4】「给上次换代的会话补做纪要」。
+      // 背景：换代后才会自动跑一次 conv-summary，而这项能力上线至今**一次都没被触发过**
+      // （日志里 0 条「会话纪要」）—— 面板得能手动补做，否则能力只是代码。
+      // 纪律：只读回收区里已移走、且目录还在的旧会话；失败只记日志，绝不编造纪要。
+      const convFlag = path.join(BASE, 'memory', '.conv-summary-now');
+      if (fs.existsSync(convFlag)) {
+        fs.unlinkSync(convFlag);
+        const older = Object.entries(state.recycled || {})
+          .filter(([, r]) => r && r.moved && !r.moveErr && fs.existsSync(String(r.moved)))
+          .sort((a, b) => Number(b[1].at || 0) - Number(a[1].at || 0));
+        if (!older.length) {
+          info('收到「补做会话纪要」的信号，但回收区里没有可读的旧会话');
+        } else {
+          const [chKey, rec] = older[0];
+          info('收到「补做会话纪要」的信号：' + chKey + '（' + (rec.from || '?') + '）');
+          setImmediate(() => {
+            CONV.summarize({ dir: rec.moved }).then((res) => {
+              if (!res.ok) { info('补做纪要跳过（' + chKey + '）：' + res.error); return; }
+              let fp = '';
+              try { fp = CONV.save(chKey, res, path.join(BASE, 'memory', 'conv')); } catch (e) { fp = ''; }
+              state.convSummaries = state.convSummaries || {};
+              state.convSummaries[chKey] = { at: Date.now(), file: fp, summary: res.summary, chunks: res.chunks, messages: res.messages, ms: res.ms };
+              saveState(state);
+              info('补做纪要完成（' + chKey + '）：' + res.messages + ' 条消息 / ' + res.chunks + ' 块，'
+                + Math.round((res.ms || 0) / 1000) + ' 秒；本地 ' + (res.usedLocalTokens.in + '+' + res.usedLocalTokens.out)
+                + ' tokens，云端 0');
+            }).catch((e) => warn('补做纪要失败（' + chKey + '）: ' + (e && e.message)));
+          });
+        }
+      }
+    } catch (e) { warn('面板信号处理失败: ' + (e && e.message)); }
+  }, 5000);
+  if (flagTimer && typeof flagTimer.unref === 'function') flagTimer.unref();
+  // 【2026-10-24】群搭话的气氛参数也打印出来：不然「她今天怎么没在群里说话」只能靠读代码猜。
+  try {
+    const G = CFG.groupChime || {};
+    if (G.enabled === true) {
+      const A = G.atmosphere || {};
+      info('群搭话：开（群 ' + (G.groups || []).join(',') + '；基础机会 ' + G.chance + '，按气氛 ×'
+        + (A.coldFloor == null ? 0.3 : A.coldFloor) + '~1.0；' + Math.round((Number(A.coldAfterMs) || 2700000) / 60000)
+        + ' 分钟没人说话算冷、刚说完 ' + Math.round((Number(A.selfQuietMs) || 600000) / 60000)
+        + ' 分钟内不再插；每天 ≤ ' + G.maxPerDay + ' 次）');
+    } else {
+      info('群搭话：关');
+    }
+  } catch (_) {}
+  // 【2026-10-24 养成自己】
+  try {
+    const g0 = (state.growth = GROW.ensure(state.growth, Date.now()));
+    const qs = GROW.quirkList(g0);
+    const openGoals = g0.goals.filter((x) => x && !x.doneAt && !x.expiredAt);
+    info('自我养成：开（说话习惯 ' + (qs.length ? qs.map((q) => q.text).join('/') : '还在形成')
+      + '；自称 ' + (GROW.selfName(g0) || '我') + '；自己想做 ' + openGoals.length + ' 件；'
+      + '开口冲动来自心事/情绪/亲近/目标/疲惫/被无视）');
+  } catch (_) {}
+  // 【2026-10-24 活人感】把「她是谁、有多像人」这件事在启动日志里说清楚：身份块 + 语感门 + 在场。
+  try {
+    const p0 = (state.presence = state.presence || { doing: '', since: 0 });
+    if (!p0.doing) SPEECH.tickPresence(state, Date.now(), {});
+  // 【2026-10-30 统一】说话链路（plugins/speech）的生效摘要：改完参数看这一行就知道有没有生效。
+  {
+    const sp = SPEECH.status();
+    info('说话链路：排版 ' + sp.format.maxBubbles + ' 条 / 每条 ≤' + sp.format.maxBubbleChars + ' 字'
+      + '；节奏 ' + (sp.rhythm.enabled ? 'on（开口 ~' + sp.rhythm.openBaseMs + 'ms，条间 ≤' + sp.rhythm.gapMaxMs + 'ms）' : 'off（固定 ' + sp.format.gapMs + 'ms）')
+      + '；AI 味门 ' + (sp.gate.enabled ? 'on' : 'off')
+      + '；配置来源 ' + sp.source);
+  }
+  // 【2026-10-30 统一】启动即自检一次「人格注入」拼装：证明人格卡 + 心情/自我/关系/身体/身份块整条链路是通的。
+  // 不跑这一步，就要等真人发一条消息才知道插件有没有炸。
+  try {
+    const probeState = { self: { relations: {} }, moods: {}, grievances: {}, body: {}, presence: {}, growth: {} };
+    const probe = SPEECH.promptCard({
+      state: probeState, chKey: 'startup-probe', addr: '老爹',
+      chatCfg: CFG.chatStyle, styleCfg: CFG.replyStyle,
+      personaMoodCfg: CFG.personaMood, relationCfg: CFG.relation,
+      personaFile: path.join(BASE, 'persona.md'),
+    });
+    info('人格注入：人格卡 ' + probe.parts.card + ' 字 / 整块 ' + probe.parts.total + ' 字（自检拼装通过）');
+  } catch (e) { warn('人格注入自检失败（不影响其它功能）: ' + (e && e.message)); }
+    info('活人感：开（身份=住在虚拟世界的活人/不是客服；语感门 11 类 AI 腔调（开场白/分点/加粗/小标题/首先/连问/总结/套话…）；'
+      + '在场=「' + String((state.presence || {}).doing || '还没定') + '」；含数字/名单的回复只删套话、绝不重写）');
+  } catch (_) {}
   info('内在状态：每 ' + Math.round(every / 60000) + ' 分钟想一次事（无人时也在变）');
+  try {
+    const f = CFG.freedom || {};
+    if (f.enabled === true) {
+      info('自由时间：开（家 ' + (f.cwd || FREEDOM.HER_SPACE) + '；profile ' + (f.profile || 'freedom')
+        + '=全盘自由(danger-full-access)，整台电脑都能去、系统配置也能改；' + f.fromHour + '-' + f.toHour + ' 点、避开 ' + JSON.stringify(f.quietHours || [])
+        + '；每天 ≤' + f.maxPerDay + ' 次、间隔 ≥' + Math.round(Number(f.minGapMs || 900000) / 60000) + ' 分钟、概率 ' + f.probability + '）');
+    } else { info('自由时间：关'); }
+  } catch (_) {}
 }
 startInnerLife();
 }

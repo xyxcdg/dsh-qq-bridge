@@ -5,9 +5,8 @@ for k in list(os.environ):
     if k.lower() in ("http_proxy", "https_proxy", "all_proxy"):
         os.environ.pop(k, None)
 
-BASE = os.path.dirname(os.path.abspath(__file__))
-MODELS = os.environ.get("CHATTTS_MODELS", os.path.join(BASE, "models", "chattts"))
-OUT = os.environ.get("CHATTTS_OUT", os.path.join(BASE, "out"))
+MODELS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models", "chattts")
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "out")
 
 TEXT = "主人主人，本喵在这儿喵～今天也要好好吃饭哦。"
 

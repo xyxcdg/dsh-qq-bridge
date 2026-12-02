@@ -21,8 +21,7 @@ const { spawn } = require('child_process');
 const BASE = __dirname;
 const VOICE_DIR = path.join(BASE, 'voice');
 const OUT_DIR = path.join(VOICE_DIR, 'out');
-// python 解释器：优先 config 的 voice.pythonExe，其次环境变量 QQ_BOT_PYTHON，最后走 PATH 里的 python。
-const PY = process.env.QQ_BOT_PYTHON || 'python';
+const PY = 'C:\\Users\\33848\\AppData\\Local\\Programs\\Python\\Python311\\python.exe';
 
 function ensureDirs() {
   fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -50,6 +49,62 @@ function speakable(text) {
     .replace(/[*\u0060#>|]+/g, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+// ------------------------------------------------------------------ 撒娇卖萌（只改"说出口的那一版"）
+// 【老爹 2026-10-28 要求「语音回复语气为撒娇卖萌」】语音条念的就是回复原文，但耳朵跟眼睛吃的
+// 不是同一套：句尾挂一点软尾音、偶尔前面垫半个语气词，听感立刻变成撒娇。
+// 四条硬纪律（与 promptPrefix 同源，任何一条都不能破）：
+//   ①只加不改 —— 不删原字符、不改语序，名字/班级/QQ号/数字/群号一个字符都不会被动；
+//   ②含数字或英文的片段整段跳过（那多半是数据，念出来必须原样）；
+//   ③插入点只落在句末/逗号前，且「～」结尾的不再叠尾音（否则像"～～呀"）；
+//   ④加完再过一次长度闸，超了就整句退回原文 —— 宁可少一点甜，不能因为甜而发不出去。
+const SWEET_TAILS = ['呀', '啦', '嘛', '呢', '哦', '喔'];
+const SWEET_LEADS = ['唔…', '诶嘿，', '嗯…'];
+
+function sweeten(text, opts) {
+  const o = opts || {};
+  if (o.enabled === false) return text;
+  const src = String(text == null ? '' : text).trim();
+  if (src.length < 2) return src;
+  const maxInserts = Number.isFinite(Number(o.maxInserts)) ? Number(o.maxInserts) : 2;
+  const p = Number.isFinite(Number(o.chance)) ? Number(o.chance) : 0.6;
+  const tildeProb = Number.isFinite(Number(o.tildeProb)) ? Number(o.tildeProb) : 0.3;
+  const leadProb = Number.isFinite(Number(o.leadProb)) ? Number(o.leadProb) : 0.2;
+  const maxChars = Number(o.maxChars) || 90;
+
+  const parts = src.match(/[^。！？!?\.～~\n]+[。！？!?\.～~\n]*/g) || [src];
+  let used = 0;
+  let firstClean = false;
+  const out = [];
+  for (const seg of parts) {
+    const m = seg.match(/^(.*?)([。！？!?\.～~\n]*)$/);
+    let body = m ? m[1] : seg;
+    const stop = m ? m[2] : '';
+    const dirty = /[0-9A-Za-z]/.test(body);
+    if (out.length === 0) firstClean = !dirty && !/[0-9A-Za-z]/.test(stop.slice(-1) || '');
+    let sep = '';
+    if (/[，,、]$/.test(body)) { sep = body.slice(-1); body = body.slice(0, -1); }
+    // 「～」已经收尾的不再叠尾音（否则念成"呀～"/"～呀"，甜得发腻还像卡带）。
+    const softEnd = /[～~]/.test(stop);
+    if (!dirty && body && !softEnd && used < maxInserts && Math.random() < p) {
+      used++;
+      out.push(body + SWEET_TAILS[Math.floor(Math.random() * SWEET_TAILS.length)] + sep + stop);
+      continue;
+    }
+    if (!dirty && body && !sep && !softEnd && stop === '。' && Math.random() < tildeProb) {
+      out.push(body + '～');
+      continue;
+    }
+    out.push(seg);
+  }
+  let res = out.join('');
+  // 句首垫语气词只在「第一段是干净人话」时加 —— 一句以数据开头（号码、学号、QQ 群号）
+  // 前面挂个"嗯…"会把可读性拖下水，实测比不加更难听。
+  if (firstClean && res.length <= maxChars - 4 && Math.random() < leadProb) {
+    res = SWEET_LEADS[Math.floor(Math.random() * SWEET_LEADS.length)] + res;
+  }
+  return res;
 }
 
 function cleanup(keep) {
@@ -160,9 +215,15 @@ async function synthSapi(text, cfg) {
 /** 主入口：返回 { file, engine } 或 { file:null, error }。永不抛。 */
 async function synthVoice(text, cfg) {
   const c = cfg || {};
-  const say = speakable(text);
-  if (!say) return { file: null, error: 'empty-after-clean' };
-  if (say.length > (Number(c.maxChars) || 120)) return { file: null, error: 'too-long:' + say.length };
+  // 【老爹 2026-10-28「语音回复语气为撒娇卖萌」】先剃干净（CQ/链接/Markdown），再挂软尾音 ——
+  // 顺序不能反：先加尾音再剃，尾音可能落在被剃掉的片段后面，变成半句怪话。
+  // 甜化只作用于"念出来的那一版"，聊天窗口里的文字一个字都不动。
+  const sayBase = speakable(text);
+  if (!sayBase) return { file: null, error: 'empty-after-clean' };
+  const limit = Number(c.maxChars) || 120;
+  let say = sweeten(sayBase, Object.assign({ maxChars: limit - 2 }, c.sweet || {}));
+  if (say.length > limit) say = sayBase;           // 甜过了头就退回原文，绝不因为尾音被整句丢掉
+  if (say.length > limit) return { file: null, error: 'too-long:' + say.length };
   const engine = c.engine || 'auto';
   const tries = engine === 'edge' ? ['edge'] : engine === 'sapi' ? ['sapi']
     : engine === 'chattts' ? ['chattts', 'edge', 'sapi']
@@ -174,7 +235,9 @@ async function synthVoice(text, cfg) {
       : e === 'chattts' ? await synthChattts(say, c)
       : e === 'gptsovits' ? await synthGptSovits(say, c)
       : await synthSapi(say, c);
-    if (r.file) { cleanup(Number(c.keepFiles) || 40); return r; }
+    // 【2026-10-28】把"实际念出来的那一版"带回去（spoken），桥接日志会打它 ——
+    // 否则"甜化有没有生效"在日志里看不出来，只能靠耳朵猜。
+    if (r.file) { cleanup(Number(c.keepFiles) || 40); r.spoken = say; return r; }
     lastErr = e + ': ' + (r.error || 'unknown');
     if (c.debug) console.log('[voice] ' + lastErr);
   }
@@ -277,8 +340,7 @@ async function synthChattts(text, cfg) {
 // 常驻 9880：官方 v2 底模 + 零样本克隆，参考音 = 鉴赏模式里她本人的原声。
 // 起不来自动拉起（.venv + api_v2.py），再不行退回 edge/SAPI，绝不让"这次没声音"发生。
 const GSV = {
-  // GPT-SoVITS 是可选的本地音色引擎：留空即视为未安装，自动跳过（回退 edge/SAPI）。
-  root: process.env.QQ_BOT_GSV_ROOT || '',
+  root: 'C:\\Users\\33848\\Documents\\Codex\\2026-08-07\\wo\\work\\tools\\GPT-SoVITS',
   port: 9880,
   config: 'GPT_SoVITS/configs/tts_infer_amane.yaml',
   ref: path.join(VOICE_DIR, 'galgame', 'amane-ref-01.wav'),
@@ -434,4 +496,4 @@ async function synthGptSovits(text, cfg) {
   return { file: voicen, engine: 'gptsovits' };
 }
 
-module.exports = { synthVoice, speakable, VOICE_DIR };
+module.exports = { synthVoice, speakable, sweeten, VOICE_DIR };

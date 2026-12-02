@@ -1,6 +1,6 @@
 'use strict';
 /**
- * 从图片搜索抓「表情包」-> 候选池（stickers/_incoming/<时间戳>/），人工看一遍再入库。
+ * 网上找「大肥鱼」表情包 -> 候选池（stickers/_incoming/<时间戳>/），人工/机器人看一遍再入库。
  *
  * 用法：
  *   node stickers-fetch.cjs                      # 默认关键词，下 30 张到 _incoming
@@ -11,8 +11,8 @@
  *   node stickers-fetch.cjs --clean              # 清空 _incoming
  *
  * 为什么要人工过一遍：机器能筛「是不是图、清不清晰、是不是同一张」，
- * 但筛不掉内容是否合适；入库这一步必须有人看一眼，别做全自动。
- * 注意：网络抓来的图片版权不明，请只作自用/测试，商用前自行确认授权。
+ * 但筛不掉「不正经」—— 主人明确要求池子里只放正经图（2026-10-17），
+ * 所以入库这一步必须有人看一眼，别做全自动。
  */
 const fs = require('fs');
 const path = require('path');
@@ -23,8 +23,7 @@ const INCOMING = path.join(BASE, 'stickers', '_incoming');
 const POOL = path.join(BASE, 'stickers', 'memes', 'web');
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36';
 
-// 默认关键词可按自己的角色替换（也可命令行传参）：node stickers-fetch.cjs 猫猫表情包 摸鱼表情包
-const DEFAULT_KEYWORDS = (process.env.QQ_BOT_STICKER_KEYWORDS || '表情包,摸鱼表情包,猫猫表情包').split(',');
+const DEFAULT_KEYWORDS = ['大肥鱼表情包', '摸鱼表情包', '鲸鱼表情包', '肥鱼 表情包'];
 
 function stamp() {
   const d = new Date();

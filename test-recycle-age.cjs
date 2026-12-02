@@ -13,10 +13,9 @@ const path = require('path');
 const WebSocket = require('ws');
 
 const SRC = __dirname;
-const CFG_PATH = process.env.QQ_BOT_CONFIG || (fs.existsSync(path.join(SRC, 'bridge.config.json')) ? path.join(SRC, 'bridge.config.json') : path.join(SRC, 'bridge.config.example.json'));
 const DIR = path.join(SRC, 'tmp', 'recycle-age-test');
 const PORT = 3996;
-const GROUP = '100000001';
+const GROUP = '1129208356';
 const MASTER = '10002';
 const NOW = Date.now();
 const H = 3600000;
@@ -24,23 +23,23 @@ const H = 3600000;
 function setup(state) {
   fs.rmSync(DIR, { recursive: true, force: true });
   fs.mkdirSync(path.join(DIR, 'sessions', 'default'), { recursive: true });
-  const DEPS = ['bridge.js', 'humanize.cjs', 'proactive.cjs', 'mood.cjs', 'voice.cjs', 'self.cjs', 'asr.cjs', 'senses.cjs', 'see.ps1', 'persona.md'];
-  for (const f of DEPS) {
-    if (!fs.existsSync(path.join(SRC, f))) continue;
-    fs.copyFileSync(path.join(SRC, f), path.join(DIR, f));
-  }
-  fs.copyFileSync(path.join(SRC, 'fixtures', 'stub-dsh-addressing.cjs'), path.join(DIR, 'stub-dsh.cjs'));
-  const cfg = JSON.parse(fs.readFileSync(CFG_PATH, 'utf8'));
+  // 依赖从 bridge.js 的 require 自动推导（2026-10-23：手写白名单漏了 browse.cjs，四条沙箱测试一起假红）
+  require('./test-sandbox-deps.cjs').copyDeps(SRC, DIR);
+  fs.copyFileSync(path.join(SRC, 'tmp', 'stub-dsh-addressing.cjs'), path.join(DIR, 'stub-dsh.cjs'));
+  const cfg = JSON.parse(fs.readFileSync(path.join(SRC, 'bridge.config.json'), 'utf8'));
   cfg.onebotWs = 'ws://127.0.0.1:' + PORT;
   cfg.notifyOnStartup = false;
   cfg.sessionLock = { enabled: false };
   cfg.dshBin = path.join(DIR, 'stub-dsh.cjs');
-  cfg.senses = { enabled: false }; // 无头/CI 环境不要截图探身体，否则每次启动白等超时
   cfg.nodeExe = process.execPath;
   cfg.dshCwd = DIR;
   cfg.dshHome = DIR;
   cfg.sessionStoreRoot = path.join(DIR, 'sessions');
   cfg.turnRetryCount = 0;
+  // 【2026-10-24】这几个测试测的是 **API 路径**（称呼/名单/插队/会话换代）。线上口径是
+  // 「所有闲聊都走本地」，本地闲聊会把消息吃掉、根本不会 spawn DSH ⇒ 断言「没捕获到提示词」
+  // 会变成假红（不是回归）。所以这里显式关掉本地闲聊，只留被测的那条链路。
+  cfg.localChat = Object.assign({}, cfg.localChat, { enabled: false });
   cfg.allowedGroups = [GROUP];
   cfg.allowedPrivateUsers = [MASTER];
   cfg.masterOnlyCommands = false;
@@ -110,8 +109,7 @@ function run(msgs) {
     sessionBornAt: { ['group:' + GROUP]: NOW - 25 * H, ['private:' + MASTER]: NOW - 25 * H, 'group:999': NOW - 1 * H },
     tasks: 0, self: {},
   });
-  // 群消息的发送者不能用 selfQQ（10001）—— 那会被当成「机器人自己发的」直接丢弃。
-  const r1 = await run([{ group: GROUP, user: '20002', text: '大肥鱼 测试一下' }, { group: null, user: MASTER, text: '大肥鱼 私聊测试' }]);
+  const r1 = await run([{ group: GROUP, user: '10001', text: '大肥鱼 测试一下' }, { group: null, user: MASTER, text: '大肥鱼 私聊测试' }]);
   const st1 = readState();
   ok('群渠道超 24h → 解绑', !st1.sessions['group:' + GROUP], JSON.stringify(Object.keys(st1.sessions)));
   ok('群渠道换代原因 = age', (st1.recycled || {})['group:' + GROUP] && st1.recycled['group:' + GROUP].reason === 'age', JSON.stringify((st1.recycled || {})['group:' + GROUP]));
@@ -122,7 +120,7 @@ function run(msgs) {
   ok('旧会话被移进回收区', !!((st1.recycled || {})['group:' + GROUP] || {}).moved, JSON.stringify((st1.recycled || {})['group:' + GROUP] || {}));
 
   // —— 第 2 轮：换代后新消息应重建会话并记出生时间（再过 1 小时不换代，证明新会话是新的）
-  const r2 = await run([{ group: GROUP, user: '20002', text: '大肥鱼 再说一句' }]);
+  const r2 = await run([{ group: GROUP, user: '10001', text: '大肥鱼 再说一句' }]);
   const st2 = readState();
   const newSid = st2.sessions['group:' + GROUP];
   const born = (st2.sessionBornAt || {})['group:' + GROUP];

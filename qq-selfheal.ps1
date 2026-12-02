@@ -6,17 +6,20 @@
 # old watchdog considered everything healthy. This script probes the account
 # itself (get_login_info + get_status), and when it is offline it kills the
 # half-dead NapCat and relaunches it, then notifies every group and user.
+# 2026-10-25: the health rule now also covers HALF-LOGIN (nickname empty) via
+# qq-health.ps1; -DryRun proves the branch fires without touching NapCat.
+param([switch]$DryRun)
 $ErrorActionPreference = 'SilentlyContinue'
-# 三个位置都可用环境变量覆盖；默认按脚本自身位置与 PATH 推断。
-$root = if ($env:QQ_BOT_ROOT) { $env:QQ_BOT_ROOT } else { Split-Path -Parent $PSScriptRoot }
+$root = $PSScriptRoot
 $log = Join-Path $root 'selfheal.log'
 $restartStamp = Join-Path $root 'selfheal-restart.stamp'
 $launchStamp = Join-Path $root 'watchdog-napcat.stamp'
-# NapCat 的隐藏启动脚本（每台机器路径不同）；没配就只做探测、不重启。
-$napcatVbs = if ($env:QQ_BOT_NAPCAT_VBS) { $env:QQ_BOT_NAPCAT_VBS } else { '' }
+$napcatVbs = Join-Path $env:USERPROFILE 'Documents\qqbot\napcat-node\napcat.vbs'
 $probeJs = Join-Path $root 'qq-probe.cjs'
 $notifyJs = Join-Path $root 'qq-notify-all.cjs'
-$node = if ($env:QQ_BOT_NODE) { $env:QQ_BOT_NODE } else { (Get-Command node -ErrorAction SilentlyContinue).Source }
+$node = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages\OpenJS.NodeJS.LTS_Microsoft.Winget.Source_8wekyb3d8bbwe\node-v24.19.0-win-x64\node.exe'
+# health rule lives in qq-health.ps1 (single source of truth, unit-tested)
+. (Join-Path $root 'qq-health.ps1')
 
 function Say($m) {
   $line = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss') + '  ' + $m
@@ -56,13 +59,45 @@ if (Test-Path $hardStamp) {
 }
 
 $p = Probe
-if ($p -and $p.ok -and $p.online) {
+if (Test-QqHealthy $p) {
   Say ('online ok: ' + $p.nickname + ' (' + $p.userId + ')')
   Set-Content -LiteralPath $failFile -Value '0' -Encoding utf8
   exit 0
 }
-$detail = if ($p) { ($p | ConvertTo-Json -Compress) } else { 'probe returned nothing' }
-Say ('ACCOUNT OFFLINE/UNREACHABLE: ' + $detail)
+$detail = if ($p) { (Get-QqHealthReason $p) + ' | ' + ($p | ConvertTo-Json -Compress) } else { 'probe returned nothing' }
+Say ('ACCOUNT UNHEALTHY (offline or half-login): ' + $detail)
+
+# 2026-10-29 network-aware guard.
+# Evidence (17:45 / 17:54 incidents): the account dropped because the uplink
+# (USB tether "Remote NDIS" / campus net) went away - napcat-console showed
+# "登录服务已断开" x6 and later "等待网络连接... 网络已连接". Killing NapCat in
+# that window cannot help (the relaunch has no network either) and it throws
+# away the in-flight QuickLogin retry; the successful login at 17:59:01 happened
+# on its own once the uplink returned. So: no network -> log and wait; network
+# up -> give the account ~20s to recover by itself before restarting it.
+function Test-QqTcp([string]$TargetHost, [int]$Port, [int]$TimeoutMs = 4000) {
+  try {
+    $c = New-Object System.Net.Sockets.TcpClient
+    $ar = $c.BeginConnect($TargetHost, $Port, $null, $null)
+    if (-not $ar.AsyncWaitHandle.WaitOne($TimeoutMs)) { $c.Close(); return $false }
+    $ok = $c.Connected
+    $c.Close()
+    return $ok
+  } catch { return $false }
+}
+$netUp = (Test-QqTcp 'msfwifi.3g.qq.com' 443) -or (Test-QqTcp 'qq.com' 443)
+if (-not $netUp) {
+  Say 'NETWORK DOWN (QQ login servers unreachable) -> wait, do NOT restart NapCat'
+  exit 0
+}
+Start-Sleep -Seconds 20
+$p3 = Probe
+if (Test-QqHealthy $p3) {
+  Say ('recovered by itself: ' + $p3.nickname + ' (' + $p3.userId + ')')
+  Set-Content -LiteralPath $failFile -Value '0' -Encoding utf8
+  exit 0
+}
+Say 'still offline after 20s grace with network up -> restart NapCat'
 
 # cooldown: at most one relaunch per 5 minutes
 if (Test-Path $restartStamp) {
@@ -72,23 +107,32 @@ if (Test-Path $restartStamp) {
     exit 0
   }
 }
+
+# -DryRun: prove the rule fires (same health decision, same pids) without
+# touching NapCat. Used by test-selfheal-inject.ps1 so "judgement works" and
+# "it actually restarts" can be verified separately. Writes no stamp.
+$targets = Get-NapcatTargets
+if ($DryRun) {
+  Say ('DRYRUN: would kill pids [' + ($targets -join ',') + '] and relaunch ' + $napcatVbs + '; nothing was touched')
+  exit 0
+}
 Set-Content -LiteralPath $restartStamp -Value (Get-Date -Format o) -Encoding utf8
 
-# kill the half-dead NapCat (and any QQ child it spawned), then relaunch
+# kill the half-dead NapCat and every child it spawned, then relaunch.
+# Pids come from port ownership (no elevation needed) + the process tree; see
+# qq-health.ps1 for why CommandLine matching alone is not enough.
 $killed = @()
-$np = (Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -like '*napcat-node*' }).ProcessId
-foreach ($id in $np) {
-  try { Stop-Process -Id $id -Force -ErrorAction Stop; $killed += $id }
-  catch { Say ('kill node ' + $id + ' failed: ' + $_.Exception.Message) }
+foreach ($id in $targets) {
+  $pr = Get-Process -Id $id -ErrorAction SilentlyContinue
+  if (-not $pr) { continue }
+  try { Stop-Process -Id $id -Force -ErrorAction Stop; $killed += ($id.ToString() + ':' + $pr.ProcessName) }
+  catch { Say ('kill ' + $id + ' failed: ' + $_.Exception.Message) }
 }
-$qq = (Get-CimInstance Win32_Process -Filter "Name='QQ.exe'" | Where-Object { $_.CommandLine -like '*napcat-node*' }).ProcessId
-foreach ($id in $qq) {
-  try { Stop-Process -Id $id -Force -ErrorAction Stop; $killed += $id } catch {}
-}
-Say ('killed pids: ' + ($killed -join ',') + ' (napcat=' + ($np -join ',') + ' qq=' + ($qq -join ',') + ')')
+Say ('killed: ' + ($killed -join ',') + ' (targets=' + ($targets -join ',') + ')')
 Start-Sleep -Seconds 3
-if (-not $napcatVbs -or -not (Test-Path $napcatVbs)) {
-  Say 'napcat relaunch skipped: QQ_BOT_NAPCAT_VBS not configured or missing'
+$still = @(Get-NetTCPConnection -LocalPort 3001 -State Listen -ErrorAction SilentlyContinue)
+if ($still.Count -gt 0) {
+  Say ('WARN: port 3001 still owned by pid ' + ($still[0].OwningProcess) + ' after kill; aborting relaunch to avoid a second instance')
   exit 1
 }
 Start-Process -FilePath 'wscript.exe' -ArgumentList ('"' + $napcatVbs + '"') -WindowStyle Hidden
@@ -96,7 +140,7 @@ Say 'napcat relaunched, waiting 45s for login'
 Start-Sleep -Seconds 45
 
 $p2 = Probe
-if ($p2 -and $p2.ok -and $p2.online) {
+if (Test-QqHealthy $p2) {
   Say ('HEALED: ' + $p2.nickname + ' (' + $p2.userId + '); bridge reconnects on its own')
   Start-Sleep -Seconds 8
   $n = & $node $notifyJs '--reason=selfheal' 2>$null
