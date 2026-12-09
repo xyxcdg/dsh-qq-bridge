@@ -36,3 +36,10 @@ stickers/*
 *~
 .DS_Store
 Thumbs.db
+
+# dept-watch 运行时产物（各机各自生成）
+dept-watch/logs/
+dept-watch/state/
+dept-watch/signals/
+dept-watch/node-path.txt
+

@@ -1,0 +1,20 @@
+{
+  "_comment": "部门情况实时抓取 - 示例配置。复制为 dept-watch.config.json 后按需修改（dept-watch.cjs 用 __dirname 推导路径，换目录不坏）。路径全部可省略走默认。",
+  "onebotWs": "ws://127.0.0.1:3001",
+  "onebotToken": "change-me",
+  "pushTo": 100000000,
+  "selfQQ": "100000001",
+  "groups": {
+    "100000002": "示例群A",
+    "100000003": "示例群B"
+  },
+  "aggregateWindowMs": 40000,
+  "dedupWindowMs": 600000,
+  "maxPushPerDay": 12,
+  "quietHours": [23, 8],
+  "heartbeatIntervalMs": 60000,
+  "scanIntervalMs": 2000,
+  "pushOnStartup": true,
+  "pushEnabled": true,
+  "startupNoticeMinIntervalMs": 21600000
+}
