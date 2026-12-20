@@ -889,7 +889,7 @@ async function resolveAddr(userId, groupId) {
 // 纪律：换代必须在**回复已经生成之后**做，绝不在半路丢消息；失败只记日志，不影响回复。
 const RECYCLE = CFG.sessionRecycle || {};
 const RECYCLE_ON = RECYCLE.enabled !== false;
-const RECYCLE_MAX_INPUT = Number(RECYCLE.maxInputTokens) > 0 ? Number(RECYCLE.maxInputTokens) : 250000;
+const RECYCLE_MAX_INPUT = Number(RECYCLE.maxInputTokens) > 0 ? Number(RECYCLE.maxInputTokens) : 1000000;
 // 【2026-10-23】按时间换代：群消息只需要 24 小时的上下文，更早的由长期记忆承担。
 const RECYCLE_MAX_AGE_H = Number(RECYCLE.maxAgeHours) > 0 ? Number(RECYCLE.maxAgeHours) : 24;
 const RECYCLE_AGE_SCOPE = String(RECYCLE.ageScope || 'group');

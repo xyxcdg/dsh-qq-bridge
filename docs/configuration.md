@@ -99,6 +99,7 @@
 | `self` | 自我状态（一般留空对象，运行时写入 `state.json`） |
 | `groupChime` | 群聊搭话：`groups` 白名单、`chance`、`minGapMs`、`maxPerDay`、`quietHours`、`keywords` |
 | `sessionRecycle.maxAgeHours / ageScope` | 按年龄换代；`ageScope=group` 时只对群生效 |
+| `sessionRecycle.maxInputTokens` | 换代阈值：本轮上下文 `totalTokens` 峰值达到它即换代；默认 `1000000`（1M），面板 / MCP 可调范围 `10000-1000000` |
 | `preemptAfterMs / maxPreempt` | 插队阈值与每轮最多插队次数 |
 | `turnRetryCount` | 模型传输失败时的静默重试次数 |
 | `imageKeepDays` | 历史图片清理天数 |

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.2
+
+会话换代阈值默认提到 1M tokens，并放开面板 / MCP 的保存上限。
+
+- `bridge.config.example.json` / `bridge.js`：`sessionRecycle.maxInputTokens` 示例值与代码兜底默认值 250000 → 1000000（1M）。
+- `panel-data.mjs` / `mcp-qqbot.cjs`：读取兜底默认值同步为 1000000；保存上限 900000 → 1000000（下限仍 10000）。
+- `docs/configuration.md`：补 `sessionRecycle.maxInputTokens` 说明。
+- 回滚：把上述文件还原到 1.3.1。
+
 ## 1.3.1
 
 修身体七维：饿重新跟真实额度走、冷热重新跟真实天气走（之前一直走的是时间/季节推断）。

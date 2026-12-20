@@ -123,7 +123,7 @@ function configView() {
   return {
     triggerWord: c.triggerWord || '',
     replyMode: c.replyMode || 'channel',
-    sessionRecycleMaxInputTokens: (c.sessionRecycle && c.sessionRecycle.maxInputTokens) || 250000,
+    sessionRecycleMaxInputTokens: (c.sessionRecycle && c.sessionRecycle.maxInputTokens) || 1000000,
     sessionRecycleMaxAgeHours: (c.sessionRecycle && c.sessionRecycle.maxAgeHours) || 24,
     sessionRecycleAgeScope: (c.sessionRecycle && c.sessionRecycle.ageScope) || 'group',
     proactiveEnabled: !!(c.proactive && c.proactive.enabled),
@@ -147,7 +147,7 @@ function configSet(a) {
   if (a.replyMode === 'channel' || a.replyMode === 'private') { c.replyMode = a.replyMode; changed.push('replyMode'); }
   if (a.sessionRecycleMaxInputTokens != null) {
     const n = Number(a.sessionRecycleMaxInputTokens);
-    if (Number.isFinite(n) && n >= 10000 && n <= 900000) { c.sessionRecycle = c.sessionRecycle || {}; c.sessionRecycle.maxInputTokens = Math.round(n); changed.push('sessionRecycle.maxInputTokens'); }
+    if (Number.isFinite(n) && n >= 10000 && n <= 1000000) { c.sessionRecycle = c.sessionRecycle || {}; c.sessionRecycle.maxInputTokens = Math.round(n); changed.push('sessionRecycle.maxInputTokens'); }
   }
   if (a.sessionRecycleMaxAgeHours != null) {
     const h = Number(a.sessionRecycleMaxAgeHours);
@@ -193,7 +193,7 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: {
       triggerWord: { type: 'string', description: '触发词，如 大肥鱼' },
       replyMode: { type: 'string', enum: ['channel', 'private'], description: '结果回到发起渠道 / 全部走私聊主人' },
-      sessionRecycleMaxInputTokens: { type: 'number', description: '会话换代阈值（inputTokens，10000-900000）' },
+      sessionRecycleMaxInputTokens: { type: 'number', description: '会话换代阈值（本轮上下文 totalTokens 峰值，10000-1000000，默认 1000000）' },
       sessionRecycleMaxAgeHours: { type: 'number', description: '群会话只保留多少小时的上下文（1-720，默认 24；到期换代，旧内容靠记忆）' },
       proactiveEnabled: { type: 'boolean' }, groupChimeEnabled: { type: 'boolean' },
       personaMoodEnabled: { type: 'boolean' }, voiceEnabled: { type: 'boolean' },

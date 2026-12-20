@@ -938,7 +938,7 @@ export function readConfigView() {
     config: {
       triggerWord: config.triggerWord || '',
       replyMode: config.replyMode || 'channel',
-      maxInputTokens: Number((config.sessionRecycle && config.sessionRecycle.maxInputTokens) || 250000),
+      maxInputTokens: Number((config.sessionRecycle && config.sessionRecycle.maxInputTokens) || 1000000),
       maxAgeHours: Number((config.sessionRecycle && config.sessionRecycle.maxAgeHours) || 24),
       ageScope: (config.sessionRecycle && config.sessionRecycle.ageScope) || 'group',
       recycleNotify: Boolean(config.sessionRecycle && config.sessionRecycle.notify),
@@ -1001,7 +1001,7 @@ export function saveConfigView(body) {
   if (body.replyMode === 'channel' || body.replyMode === 'private') config.replyMode = body.replyMode;
 
   config.sessionRecycle = config.sessionRecycle || {};
-  const maxInputTokens = clampNumber(body.maxInputTokens, 10000, 900000);
+  const maxInputTokens = clampNumber(body.maxInputTokens, 10000, 1000000);
   if (maxInputTokens != null) config.sessionRecycle.maxInputTokens = Math.round(maxInputTokens);
   const maxAgeHours = clampNumber(body.maxAgeHours, 1, 720);
   if (maxAgeHours != null) config.sessionRecycle.maxAgeHours = Math.round(maxAgeHours);

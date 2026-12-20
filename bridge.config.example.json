@@ -145,7 +145,7 @@
   },
   "sessionRecycle": {
     "enabled": true,
-    "maxInputTokens": 250000,
+    "maxInputTokens": 1000000,
     "maxAgeHours": 24,
     "ageScope": "group",
     "notify": true
