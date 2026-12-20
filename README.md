@@ -125,7 +125,7 @@ node bridge.js --check-stickers
 - **视觉**：本机跑 `ollama` 且有视觉模型（如 `qwen2.5vl:3b`）时，`senses.cjs` 会截图→缩图→只把一句描述写进提示词；图片不进历史。
 - **语音**：`pip install edge-tts` 即可用神经语音；ChatTTS 需要本地权重与服务（`voice/tts_server.py`）；GPT-SoVITS 用 `QQ_BOT_GSV_ROOT` 指向安装目录。
 - **ASR**：需要 `DASHSCOPE_API_KEY`（写进环境或 `$DSH_HOME/.env`）与 `ffmpeg`（`QQ_BOT_FFMPEG` 可指定路径）。
-- **面板**：`npm run panel`，浏览器打开 `http://127.0.0.1:8123`（只读状态 + 白名单字段修改）。
+- **面板**：`npm run panel`，浏览器打开 `http://127.0.0.1:8123`。与 DSH 面板插件共用 `panel-data.mjs` 数据层：浅色/深色自适应，七个页签（总览 / 对话 / 状态与关系 / 她自己 / 记忆 / 日志 / 实时流），配置按基础、会话换代、能力开关、说话方式、节奏与参数分组；写操作仍需 `X-QQBot: 1` 且改完重启桥接生效。
 - **MCP**：在 `$DSH_HOME/cordis.patch.yml` 的 `- insert:` 里加一个 `@deepseek-ai/dsh-mcp-client`，命令指向 `mcp-qqbot.cjs`。
 
 ## 测试

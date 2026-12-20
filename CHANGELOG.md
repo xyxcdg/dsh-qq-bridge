@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.0
+
+大肥鱼控制台改版（独立浏览器面板与 DSH 插件对齐）。
+
+- `panel.html`：换成与 DSH 插件同款的设计——跟随系统浅色/深色主题，标题旁状态胶囊按真实探测显示，七个页签（总览 / 对话 / 状态与关系 / 她自己 / 记忆 / 日志 / 实时流），配置分区（基础 / 会话换代 / 能力开关 / 说话方式 / 节奏与参数），动作回显真实 `ok` 失败，日志清理 ANSI 控制码。
+- 新增 `panel-data.mjs`：从 DSH 面板插件共用的数据层（探针、读文件、绝不编造状态），路径改为可移植（优先 `QQ_BRIDGE_DIR`，其次脚本所在目录），不再写死用户名。
+- `panel-server.cjs`：改为调用 `panel-data.mjs` 的 `buildStatus/readConfigView/saveConfigView/runAction`，`/api/config` 返回 `{ok:true, config:{...}}`，新增 `search-now` 等动作。
+- 回滚：还原 `panel.html`、`panel-server.cjs` 到 1.2.2 版本，删除 `panel-data.mjs`。
+
 ## 1.2.2
 
 修「回复好慢」：闲聊不再被当成任务跑工具链。
