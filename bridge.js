@@ -75,6 +75,13 @@ const DIGEST = require('./plugins/digest');
 const CONV = require('./plugins/convsummary');
 // 【2026-10-30 老爹要求「她的日记也要有灵魂」】日记交给模型写（每天一次），失败回落模板。
 const DIARY = require('./plugins/diary');
+// 【2026-12-21 身体七维修复】饿=真实额度（quota.cjs）、冷热=真实天气（weather.cjs）。
+// body.cjs 早就改成读 ctx.quota / ctx.weather，但 bridge 的 bodyCtx 从没把这两个读数喂进去
+// （memory/weather.json、memory/quota.json 停更），结果饿永远是「按时间推的」、冷热永远是「按季节推的」。
+// 这里把两条读数真正接上，读不到就照旧标 inferred。
+const WEATHER = require('./plugins/weather');
+const QUOTA = require('./plugins/quota');
+// 注意：CFG 在文件后面才声明，这里不能在模块顶层读 CFG.body（会 TDZ 崩）。配置一律在 bodyCtx 里现取。
 async function refreshBody() {
   try {
     const body = await SENSES.body();
@@ -89,12 +96,42 @@ async function refreshBody() {
 // 【2026-10-30 身体七维】把「桥接手里握着的真实信号」整理成 body.cjs 要的 ctx。
 // 只给得到的：senses 的读数是 30 分钟内缓存（refreshBody 每 2 个 tick 刷一次），
 // 拿不到就不传 —— body.cjs 会把对应维度标成「推断」而不是编一个数出来。
+let weatherRefreshBusy = false, quotaProbeBusy = false;
 function bodyCtx(now) {
   const p = state.perception || {};
   const per = p.body && p.body.ok && (now - Number(p.bodyAt || 0) < 30 * 60 * 1000) ? p.body : null;
   const th = (state.self && state.self.thoughts) || [];
+  // 【2026-12-21】真实天气：同步读 memory/weather.json；过期/没有就后台补一次（不阻塞这一轮）。
+  const bodyCfg = (CFG.body && typeof CFG.body === 'object') ? CFG.body : {};
+  const weatherCfg = (bodyCfg.weather && typeof bodyCfg.weather === 'object') ? bodyCfg.weather : {};
+  const quotaCfg = (bodyCfg.quota && typeof bodyCfg.quota === 'object') ? bodyCfg.quota : {};
+  let weather = null;
+  if (weatherCfg.enabled !== false) {
+    try {
+      const w = WEATHER.read(weatherCfg) || {};
+      if (w.ok === true && Number.isFinite(Number(w.feelsC))) weather = w;
+      if ((!w.ok || w.stale) && !weatherRefreshBusy) {
+        weatherRefreshBusy = true;
+        WEATHER.refresh(weatherCfg).catch(() => {}).finally(() => { weatherRefreshBusy = false; });
+      }
+    } catch (e) { warn('天气读数失败: ' + (e && e.message)); }
+  }
+  // 【2026-12-21】真实额度：同步读 memory/quota.json + state.usage 的今日增量；过期就后台补探。
+  let quota = null;
+  if (quotaCfg.enabled !== false) {
+    try {
+      const q = QUOTA.snapshot(state, quotaCfg) || {};
+      if (q.ok === true && Number.isFinite(Number(q.fullness))) quota = q;
+      if ((q.ok !== true || !Number.isFinite(Number(q.models))) && !quotaProbeBusy) {
+        quotaProbeBusy = true;
+        QUOTA.probe(quotaCfg).catch(() => {}).finally(() => { quotaProbeBusy = false; });
+      }
+    } catch (e) { warn('额度读数失败: ' + (e && e.message)); }
+  }
   return {
     senses: per,
+    weather,
+    quota,
     fatigue: Number((state.self || {}).fatigue || 0),
     lastSeen: Number((state.self || {}).lastSeen || 0),
     sleeping: Boolean((state.self || {}).sleeping),
@@ -2700,7 +2737,7 @@ function pump() {
     try {
       state.self = SELF.tick(state.self, Date.now(), {});
       try { tickBody(Date.now()); } catch (_) {}
-      state = INNER.tick(state, Date.now()) || state;
+      { const _bc = bodyCtx(Date.now()); state = INNER.tick(state, Date.now(), { weather: _bc.weather, quota: _bc.quota, questions: _bc.questions, web: _bc.web }) || state; }
       if (Math.random() < 0.35) {
         const th = SELF.think(state.self, Date.now(), {});
         if (th) info('我自己想到一件事（' + th.kind + '）: ' + th.text);
@@ -2863,7 +2900,8 @@ async function writeDiarySmart() {
 let innerTicks = 0;
 function startInnerLife() {
   // 启动就先取一次身体和一眼屏幕：让她一醒来就知道自己在哪。
-  refreshBody().catch(() => {});
+  // 【2026-12-21】取完 senses 立刻推一次身体七维：否则重启后要等 20 分钟（或下一条消息）才会用上真实天气/额度读数。
+  refreshBody().then(() => { try { tickBody(Date.now()); saveState(state); } catch (_) {} }).catch(() => {});
   setTimeout(() => { lookOnce('刚醒来').catch(() => {}); }, 8000);
   const every = Math.max(5 * 60 * 1000, Number((CFG.self || {}).tickMs) || 20 * 60 * 1000);
   const timer = setInterval(() => {
@@ -2906,7 +2944,7 @@ function startInnerLife() {
         if (goal) info('她给自己定了个事（' + goal.text + '）');
       } catch (_) {}
       // 【2026-10-30 inner-life】推进自主内核：身体/关系/成长/冲动，面板与提示词都能读到她「活」的痕迹
-      state = INNER.tick(state, Date.now()) || state;
+      { const _bc = bodyCtx(Date.now()); state = INNER.tick(state, Date.now(), { weather: _bc.weather, quota: _bc.quota, questions: _bc.questions, web: _bc.web }) || state; }
       if (Math.random() < 0.5) {
         const th = SELF.think(state.self, Date.now(), {});
         if (th) info('我自己的想法（' + th.kind + '）：' + th.text);

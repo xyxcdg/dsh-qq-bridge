@@ -94,16 +94,28 @@ function relationSummary(relations, chKey, now) {
   return out;
 }
 
-function tick(st, now) {
+function tick(st, now, ext) {
   const t = Number(now || Date.now());
   const s = st && typeof st === 'object' ? JSON.parse(JSON.stringify(st)) : {};
   const il = ensureInnerLife(s);
   il.lastTickAt = t;
 
   // ── 1. 身体七维推进 ──
-  const ctx = s.perception && s.perception.body
-    ? { senses: s.perception.body, fatigue: Number((s.self || {}).fatigue || 0), lastSeen: Number((s.self || {}).lastSeen || 0), sleeping: Boolean((s.self || {}).sleeping), questions: 0, web: null, ateAt: Number((s.body || {}).lastAteAt || 0) }
-    : { senses: null, fatigue: Number((s.self || {}).fatigue || 0), lastSeen: Number((s.self || {}).lastSeen || 0), sleeping: Boolean((s.self || {}).sleeping), questions: 0, web: null, ateAt: Number((s.body || {}).lastAteAt || 0) };
+  // 【2026-12-21 修复】以前这里永远只喂 senses/fatigue/lastSeen，不喂真实天气与额度读数，
+  // 每 20 分钟一次的内在时钟会把 bridge 刚写进去的「饿=额度、冷热=天气」冲回季节/时间推断。
+  // 现在调用方（bridge.js）把当轮真实读数放进 ext.quota / ext.weather 传进来；没传就不带，body.cjs 照旧标 inferred。
+  const e = ext && typeof ext === 'object' ? ext : {};
+  const ctx = {
+    senses: s.perception && s.perception.body ? s.perception.body : null,
+    fatigue: Number((s.self || {}).fatigue || 0),
+    lastSeen: Number((s.self || {}).lastSeen || 0),
+    sleeping: Boolean((s.self || {}).sleeping),
+    questions: e.questions != null ? e.questions : 0,
+    web: e.web || null,
+    ateAt: Number((s.body || {}).lastAteAt || 0),
+  };
+  if (e.weather && e.weather.ok === true) ctx.weather = e.weather;
+  if (e.quota && e.quota.ok === true) ctx.quota = e.quota;
   try {
     s.body = BODY.tick(s.body, t, ctx);
   } catch (_) {}

@@ -102,7 +102,9 @@ function usedTokens(state) {
  */
 function fullness(p) {
   const o = cfg(p);
-  if (p && Number.isFinite(Number(p.models))) {
+  // 【2026-12-21 修复】models 为 null（缓存还没拉到时）Number(null)===0 会被当成「0 条通道」→ fullness 0 → 饿 100。
+  // 必须先判 null/undefined，没有模型读数就走下面的 token 兜底。
+  if (p && p.models != null && Number.isFinite(Number(p.models))) {
     const ratio = Math.max(0, Math.min(1, Number(p.models) / o.plentyModels));
     return { fullness: Math.round(ratio * 100), source: 'models' };
   }

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.1
+
+修身体七维：饿重新跟真实额度走、冷热重新跟真实天气走（之前一直走的是时间/季节推断）。
+
+- `bridge.js`：`bodyCtx()` 现在同步读 `memory/weather.json`（`weather.cjs`）与 `quota.snapshot(state)`（`quota.cjs`），把 `weather` / `quota` 喂给 `body.cjs`；缓存过期或缺失时后台补拉（不阻塞回复）；读不到时照旧不传，`body.cjs` 会如实标「推断」。两处 `INNER.tick()` 调用带上当轮真实读数；启动取完 senses 立刻 `tickBody()` 并落盘。
+- `inner-life.cjs`：`tick(st, now, ext)` 支持外部读数透传——之前每 20 分钟的内在时钟用空 ctx 重算，会把真实天气/额度冲回推断；不传 `ext` 时行为不变。
+- `quota.cjs`：`fullness()` 先判 `models == null`（原来 `Number(null) === 0` 会被当成 0 条通道 → 假饿 100），没有模型读数时回落到 token 兜底。
+- 新增 `test-body-wiring.cjs`（离线回归）并接入 `npm test`；`test-body.cjs` / `test-body-signals.cjs` / `test-inner-life.cjs` 全过。
+- 回滚：还原 `bridge.js`、`inner-life.cjs`、`quota.cjs` 到 1.3.0，删除 `test-body-wiring.cjs`。
+
 ## 1.3.0
 
 大肥鱼控制台改版（独立浏览器面板与 DSH 插件对齐）。
