@@ -899,6 +899,11 @@ const RECYCLE_RECENT_MIN = Number(RECYCLE.recentMinutes) > 0 ? Number(RECYCLE.re
 const RECYCLE_KEEP_RECENT = Number(RECYCLE.keepRecent) > 0 ? Number(RECYCLE.keepRecent) : 30;
 const RECYCLE_KEEP_TRASH = Number(RECYCLE.keepTrashDirs) > 0 ? Number(RECYCLE.keepTrashDirs) : 30;
 const RECYCLE_DELETE_AFTER = RECYCLE.deleteRawAfterSummary !== false; // 默认true
+// 【2026-12-21 老爹要求】用户超过 N 分钟没发消息就自动换代（默认 30 分钟；idleMinutes:0 可关）。
+const RECYCLE_IDLE_RAW = RECYCLE.idleMinutes;
+const RECYCLE_IDLE_MIN = (RECYCLE_IDLE_RAW === false || Number(RECYCLE_IDLE_RAW) === 0)
+  ? 0
+  : (Number(RECYCLE_IDLE_RAW) > 0 ? Number(RECYCLE_IDLE_RAW) : 30);
 
 function ageRecycleDue(chKey, now) {
   const born = (state.sessionBornAt || {})[chKey];
@@ -907,6 +912,23 @@ function ageRecycleDue(chKey, now) {
   if (!(hours >= RECYCLE_MAX_AGE_H)) return false;
   if (RECYCLE_AGE_SCOPE === 'all') return true;
   return String(chKey).startsWith('group:');
+}
+
+// 【2026-12-21】空闲换代：以该渠道最后一条用户消息时间 state.lastUserAt[chKey] 为准。
+function idleRecycleDueAt(lastUserAt, now) {
+  if (!(RECYCLE_IDLE_MIN > 0)) return false;
+  const t = Number(lastUserAt || 0);
+  if (!(t > 0)) return false;
+  return (now - t) >= RECYCLE_IDLE_MIN * 60000;
+}
+
+// 该渠道是否有任务正在跑或排队（有就跳过换代，等本轮结束后的下一轮巡检再换，绝不在半路丢消息）。
+function isChannelBusy(chKey) {
+  try {
+    if (typeof current !== 'undefined' && current && current.item && current.item.chKey === chKey) return true;
+    if (typeof queue !== 'undefined' && Array.isArray(queue) && queue.some((it) => it && it.chKey === chKey)) return true;
+  } catch (_) {}
+  return false;
 }
 
 // 老绑定没有出生时间：用会话目录的时间兜底（拿不到就记现在），否则它们永远不会按时间换代。
@@ -1032,6 +1054,33 @@ function recycleChannel(chKey, sid, extra) {
   const rt = pruneTrashDirs(trashRoot, RECYCLE_KEEP_TRASH);
   if (rt > 0) info('清理旧回收目录 ' + rt + ' 个（保留最近 ' + RECYCLE_KEEP_TRASH + ' 个）');
   return { moved, moveErr };
+}
+
+// 【2026-12-21 老爹要求】空闲换代巡检：每 60 秒扫一遍已绑定会话的渠道；
+// 超过 idleMinutes（默认 30）没收到用户消息 → 解绑并换代（旧会话进回收区，纪要照常后台做）。
+// 跳过正在跑/排队中的渠道；只记日志，不主动发 QQ 消息。
+function sweepIdleRecycles(now = Date.now()) {
+  if (!RECYCLE_ON || !(RECYCLE_IDLE_MIN > 0)) return [];
+  const done = [];
+  for (const chKey of Object.keys(state.sessions || {})) {
+    const sid = state.sessions[chKey];
+    if (!sid) continue;
+    if (isChannelBusy(chKey)) continue;
+    const last = Number((state.lastUserAt || {})[chKey] || 0);
+    if (!idleRecycleDueAt(last, now)) continue;
+    try {
+      const r = recycleChannel(chKey, sid, { reason: 'idle', idleMinutes: RECYCLE_IDLE_MIN, idleMs: now - last, lastUserAt: last });
+      info('空闲换代：' + chKey + ' 已 ' + Math.round((now - last) / 60000) + ' 分钟没收到用户消息（阈值 ' + RECYCLE_IDLE_MIN + ' 分钟）→ ' + JSON.stringify(r));
+      done.push(chKey);
+    } catch (e) { warn('空闲换代失败（' + chKey + '）: ' + (e && e.message)); }
+  }
+  return done;
+}
+{
+  const _idleTimer = setInterval(() => {
+    try { sweepIdleRecycles(Date.now()); } catch (e) { warn('空闲换代巡检异常: ' + (e && e.message)); }
+  }, 60000);
+  if (_idleTimer.unref) _idleTimer.unref();
 }
 
 // 桥接自己拼的固定话术（触发词提示、失败兜底、断线提示）里写着「老爹」，
@@ -1582,6 +1631,14 @@ async function handleEvent(evt) {
   // 【2026-10-19】记下这条渠道最后一次「人来消息」的时间：主动搭话靠它判「安静够久了没」。
   state.lastUserAt = state.lastUserAt || {};
   const prevUserAt = Number(state.lastUserAt[chKey] || 0);
+  // 【2026-12-21】空闲换代·开口前兜底：距上次用户消息已超过 idleMinutes（默认 30）→ 先解绑旧会话，本条直接开新会话。
+  // （常规情况由每分钟的 sweepIdleRecycles 后台换代；这里兜住「刚过阈值就回来、巡检还没来得及跑」的边界。）
+  if (RECYCLE_ON && idleRecycleDueAt(prevUserAt, Date.now()) && channelSession(chKey) && !isChannelBusy(chKey)) {
+    try {
+      const r = recycleChannel(chKey, channelSession(chKey), { reason: 'idle', idleMinutes: RECYCLE_IDLE_MIN, idleMs: Date.now() - prevUserAt, lastUserAt: prevUserAt, preMessage: true });
+      info('空闲换代（开口前）：' + chKey + ' 已 ' + Math.round((Date.now() - prevUserAt) / 60000) + ' 分钟没收到用户消息 → ' + JSON.stringify(r));
+    } catch (e) { warn('空闲换代失败（' + chKey + '）: ' + (e && e.message)); }
+  }
   state.lastUserAt[chKey] = Date.now();
 
   // 【2026-10-24 看氛围·私聊】他回话了 = 她上次主动没被无视：
@@ -2805,6 +2862,7 @@ try { writeHeartbeat(); } catch (_) {}
   if (_guard.unref) _guard.unref();
 }
 info(`DSH 会话: ${state.sessionId || '(首次运行将新建)'}`);
+info(`空闲换代：${RECYCLE_IDLE_MIN > 0 ? ('开（' + RECYCLE_IDLE_MIN + ' 分钟没收到用户消息就自动换代）') : '关'}`);
 info(`群搭话全接收: ${((CFG.groupChime || {}).openGroups || []).join(',') || '(无)'}  单群覆盖: ${Object.keys((CFG.groupChime || {}).perGroup || {}).join(',') || '(无)'}`);
 info(`触发词: "${CFG.triggerWord}"  主人: ${CFG.masterQQ || '(未设)'}  授权群: ${CFG.allowedGroups.join(',') || '(无)'}  全员触发群: ${(CFG.openTriggerGroups || []).join(',') || '(无)'}  token限额: ${Object.keys(CFG.channelTokenBudget || {}).length ? JSON.stringify(CFG.channelTokenBudget) : '(无)'}  任务边界: ${Object.keys(CFG.channelScopes || {}).length ? Object.keys(CFG.channelScopes).join(',') : '(无)'}  授权私聊: ${CFG.allowedPrivateUsers.join(',') || '(无)'}`);
 // 【2026-10-24】把本地模型与联网搜索的生效状态打进启动日志 —— 排查时一眼能看出

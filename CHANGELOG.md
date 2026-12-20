@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.3
+
+新增空闲换代：用户半小时没发消息，自动换一条新会话。
+
+- `bridge.js`：新增 `sessionRecycle.idleMinutes`（默认 `30`，`0` 关闭）。以 `state.lastUserAt[渠道]`（该渠道最后一条用户消息的时间）为准，每分钟巡检一次；超过阈值且该渠道没有正在跑/排队的任务时，解绑并走原有换代流程（旧会话进回收区，纪要照常后台做），只记日志不主动发 QQ 消息。另在收到新消息时做一次「开口前」兜底：距上次用户消息已超阈值则先换代再执行本条。
+- `bridge.config.example.json` / `docs/configuration.md`：补 `idleMinutes` 示例与说明。
+- 回滚：还原 `bridge.js`、`bridge.config.example.json`、`docs/configuration.md`、`CHANGELOG.md`、`package.json` 到 1.3.2。
+
 ## 1.3.2
 
 会话换代阈值默认提到 1M tokens，并放开面板 / MCP 的保存上限。

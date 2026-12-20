@@ -146,11 +146,12 @@
   "sessionRecycle": {
     "enabled": true,
     "maxInputTokens": 1000000,
+    "idleMinutes": 30,
     "maxAgeHours": 24,
     "ageScope": "group",
     "notify": true
   },
-  "_recycle_note": "按渠道累计 totalTokens 或会话年龄换代：回复发完后解绑、旧会话移入回收目录，下一条消息自动新建（长期记忆靠 DSH 侧注入）。",
+  "_recycle_note": "按渠道累计 totalTokens、会话年龄，或用户超过 idleMinutes 分钟没发消息自动换代：解绑后旧会话移入回收目录，下一条消息自动新建（长期记忆靠 DSH 侧注入）。",
   "sessionLock": {
     "enabled": false,
     "sessionId": "",
