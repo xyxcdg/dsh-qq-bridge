@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.2
+
+- **群搭话快通道**：群聊搭话不再每次启动 headless DSH 进程，改由 `fastchat.cjs` 直连 OpenAI 兼容网关（`groupChime.fastChat`，同 `group/group` 模型）；实测同一问句 headless 耗时 23~102 秒、直连约 6~8 秒。配置 `fastChat.enabled=false` 即回退原链路。
+- 快通道失败/超时/空响应自动回落原 `runOnce`，不静默丢话；新增 `test-fastchat.cjs` 6 项测试并纳入 `npm test`。
+
 ## 1.4.1
 
 - **人格清理**：`persona.md` 删除两处旧食物设定——饥饿时不再先想起它，只保留「会忍不住问『{ADDR}吃了吗』」；「小执念」列表移除该项，其余（被叫闺女、讨厌被叫胖、讨厌早起、喜欢尾巴被夸）不变。live 的 `memory-brief.md` 与 `state.json` 中的残留同步清理，人格卡、记忆摘要和「上次回复」都不再注入该食物。

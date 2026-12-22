@@ -111,7 +111,7 @@
 | `addressing.master/default/bySex` | 称呼三档；只在 `enabled` 且有 QQ 资料时生效 |
 | `personaMood` | 心情引擎开关、静默时段、最多记几条「委屈」 |
 | `self` | 自我状态（一般留空对象，运行时写入 `state.json`） |
-| `groupChime` | 群聊搭话：`groups` 白名单、`chance`、`minGapMs`、`maxPerDay`、`quietHours`、`keywords` |
+| `groupChime` | 群聊搭话：`groups` 白名单、`chance`、`minGapMs`、`maxPerDay`、`quietHours`、`keywords`；可选 `fastChat`（`enabled`/`baseUrl`/`model`/`maxTokens`/`timeoutMs`）走直连网关快通道，失败回落 headless |
 | `sessionRecycle.maxAgeHours / ageScope` | 按年龄换代；`ageScope=group` 时只对群生效 |
 | `sessionRecycle.maxInputTokens` | 换代阈值：本轮上下文 `totalTokens` 峰值达到它即换代；默认 `1000000`（1M），面板 / MCP 可调范围 `10000-1000000` |
 | `sessionRecycle.idleMinutes` | 空闲换代：距该渠道最后一条用户消息超过多少分钟就自动换代（每分钟巡检一次，任务进行中/排队中的渠道等本轮结束再换）；默认 `30`，填 `0` 关闭 |

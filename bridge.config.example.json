@@ -133,7 +133,15 @@
     ],
     "maxChars": 40,
     "keywords": [],
-    "prompt": "你是群里的一个成员，不是主持人。看一眼最近几句，判断此刻要不要接一句：该接就只回一句话（不超过 25 字，像随手打的）；不该接只回 SKIP。"
+    "prompt": "你是群里的一个成员，不是主持人。看一眼最近几句，判断此刻要不要接一句：该接就只回一句话（不超过 25 字，像随手打的）；不该接只回 SKIP。",
+    "fastChat": {
+      "_note": "群搭话快通道：走 OpenAI 兼容 /chat/completions，不启 DSH；留 false 用原 headless",
+      "enabled": false,
+      "baseUrl": "http://127.0.0.1:3425/v1",
+      "model": "group/group",
+      "maxTokens": 256,
+      "timeoutMs": 30000
+    }
   },
   "voice": {
     "enabled": false,

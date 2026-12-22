@@ -26,6 +26,8 @@ const SMALL = require('./plugins/smallmodel');
 // 【2026-10-24 老爹要求「日常聊天用本地模型，重度思考/干活走 API」】
 // 判据与调用都在 localchat.cjs（单测 test-localchat.cjs 钉着边界）。
 const LOCAL = require('./plugins/localchat');
+// 【2026-12-22 群搭话滞后】轻量一次性调用：不启 DSH headless（实测 23~102s），直连网关约 6~8s。
+const FAST = require('./fastchat.cjs');
 // 【2026-10-24 老爹要求「记忆一样、意识一样」】本地闲聊也要带着她的人设卡、她记得的事、此刻的自己。
 const MB = require('./plugins/memorybrief');
 // 【2026-10-19】说话方式：切成「一句一句」还是「一条汇总」，逻辑抽出去单独测。
@@ -1425,8 +1427,31 @@ async function maybeChime(ctx) {
     + '要求：先在心里回答一句「我为什么要接这句」——如果答案只是「该说话了」「想刷存在感」，就回 SKIP。\n\n'
     + String(G.prompt || '');
   let ans = '';
-  try { ans = await runOnce(prompt, Number(G.modelTimeoutMs) || 180000); }
-  catch (e) { warn('群搭话模型失败: ' + (e && e.message)); return; }
+  // 【2026-12-22 群搭话滞后】配置了 fastChat 就先走快通道（同 group/group 模型、无工具无会话），
+  // 失败/超时/空响应一律回落原来的 headless runOnce，行为可回滚且不静默丢话。
+  const FC = G.fastChat || {};
+  if (FC.enabled === true) {
+    const tFast = Date.now();
+    try {
+      ans = await FAST.chat({
+        baseUrl: FC.baseUrl || 'http://127.0.0.1:3425/v1',
+        model: FC.model || 'group/group',
+        prompt,
+        maxTokens: Number(FC.maxTokens) || 256,
+        temperature: Number.isFinite(Number(FC.temperature)) ? Number(FC.temperature) : undefined,
+        timeoutMs: Number(FC.timeoutMs) || 30000,
+        apiKey: FC.apiKey || '',
+      });
+      if (ans) info('群搭话：快通道 ' + (Date.now() - tFast) + 'ms');
+    } catch (fe) {
+      ans = '';
+      warn('群搭话快通道失败（' + (Date.now() - tFast) + 'ms），回落 headless: ' + (fe && fe.message));
+    }
+  }
+  if (!ans) {
+    try { ans = await runOnce(prompt, Number(G.modelTimeoutMs) || 180000); }
+    catch (e) { warn('群搭话模型失败: ' + (e && e.message)); return; }
+  }
   const line = String(ans || '').trim().replace(/\s+/g, ' ');
   if (!line || /^SKIP\b/i.test(line) || line.length > Number(G.maxChars || 40)) {
     info('群搭话：这次不开口（' + (line ? line.slice(0, 14) : '空') + '）');
