@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.4
+
+修 QQ 端「越催越慢、同一句答两遍」：插队不再把被打断的任务排回队尾单独重跑。
+
+- `bridge.js`：被打断的任务改为并入下一条同渠道、同发送人的待答消息，一起回答一次；被并入的原调用以 `SKIP` 哨兵安静收尾（不重复发消息、及时清掉等待/进度计时器）。找不到可并入的消息（队列空 / 不同人 / 不同渠道 / 超长）才退回旧的队尾重跑。
+- `bridge.js`：新增 `preemptCooldownMs`（默认 `15000` ms，两次插队的最短间隔）；`maxPreempt`（默认 `2`）改为「连续插队预算」，有任务正常答完即清零；队列中已有同人同渠道的完全相同待答消息时跳过重复入队；普通问答收到 `SKIP` 不再把 "SKIP" 当正文发给用户。
+- 新增可调项 `maxMergedTaskChars`（默认 `4000`）与 `preemptMerge`（默认 `true`，填 `false` 可退回旧的「重跑」行为）；`bridge.config.example.json` / `docs/configuration.md` 同步说明。
+- 新增 `test-preempt-budget.cjs`，更新 `test-preempt.cjs` 与 `fixtures/stub-dsh-preempt.cjs`：覆盖合并回答、不再重复回答、冷却期、预算上限、重复入队（7/7 + 5/5 通过），并接入 `npm test`。
+- 回滚：还原 `bridge.js`、`bridge.config.example.json`、`docs/configuration.md`、`package.json`、`package-lock.json`、`CHANGELOG.md`、`test-preempt.cjs`、`fixtures/stub-dsh-preempt.cjs` 到 1.3.3，删除 `test-preempt-budget.cjs`。
+
 ## 1.3.3
 
 新增空闲换代：用户半小时没发消息，自动换一条新会话。

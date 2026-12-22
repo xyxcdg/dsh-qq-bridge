@@ -1957,6 +1957,13 @@ async function handleEvent(evt) {
   }
   if (typeof answer !== 'string') answer = String(answer == null ? '唔…我没说出话来。' : answer);
 
+  // 【2026-12-22 同步自线上】SKIP 哨兵：插队合并时，被并入新消息的旧任务用它安静收尾；
+  // 模型在普通问答里吐 SKIP 时也不该把 "SKIP" 当正文发给用户。命中就不发、直接结束本条。
+  if (/^\s*SKIP\b/i.test(String(answer).trim())) {
+    info('提示：本次回复被 SKIP，不发消息');
+    return;
+  }
+
   // 【2026-10-24 活人感】像 AI 的话不直接发出去：先过「AI 味」门。
   // 处置分两级：①只删套话（安全，不动内容）；②纯闲聊才让她重说一次 ——
   // **含数字/名单/路径的回复一律不重写**（名字被改一个字，比像 AI 严重得多）。
@@ -2420,13 +2427,23 @@ const queue = [];
 
 // 【2026-10-22 老爹要求「插队式对话」】以前一次只跑一个任务：一条长任务跑 40 秒，
 // 这期间老爹发的每一句都得干等，看起来就像「不理人」。现在：新消息进来时，若当前
-// 任务已经跑了 PREEMPT_AFTER_MS 以上，就把它挂起（结束这一轮、排回队尾重跑），
-// 先把新消息答了。
+// 任务已经跑了 PREEMPT_AFTER_MS 以上，就把它挂起，让新消息先答。
+// 【2026-12-22 优化·插队合并】线上实测：连发 5 条 @ 时，旧逻辑每条都把正在跑的任务杀掉并「排到队尾重跑」，
+// 同一个「帮帮她」被完整跑了两遍（683s + 23 分钟），后来者全在排队。现在：
+//   ①被打断的任务不再单独重跑，而是并进下一条同渠道同发送人的待答消息，一起回答一次；
+//   ②两次插队之间至少隔 preemptCooldownMs（默认 15s），给合并后的任务一点完成时间；
+//   ③连续插队达到 maxPreempt 次后不再打断，新消息老实排队，直到有任务正常答完（preemptChain 清零）。
+// 三个旋钮都在 bridge.config.json 里可选覆盖，不写就用默认值。preemptMerge=false 可退回旧的「重跑」行为。
 // 三条边界：①4 秒内连发不打断（一次输入被拆成三条时不会自己踩自己）；
-//          ②同一个任务最多被插队 2 次，第 3 次不再打断（否则长任务永远做不完）；
-//          ③被打断的那一轮绝不回「没答上」——用户根本没看见它。
+//          ②被打断的那一轮绝不回「没答上」——用户根本没看见它；
+//          ③冷却/预算内只排队，不打断正在跑的任务。
 const PREEMPT_AFTER_MS = Number(CFG.preemptAfterMs) > 0 ? Number(CFG.preemptAfterMs) : 4000;
 const MAX_PREEMPT = Number.isFinite(Number(CFG.maxPreempt)) ? Math.max(0, Number(CFG.maxPreempt)) : 2;
+const PREEMPT_COOLDOWN_MS = Number.isFinite(Number(CFG.preemptCooldownMs)) ? Math.max(0, Number(CFG.preemptCooldownMs)) : 15000;
+const MAX_MERGED_TASK_CHARS = Number.isFinite(Number(CFG.maxMergedTaskChars)) ? Math.max(200, Number(CFG.maxMergedTaskChars)) : 4000;
+const PREEMPT_MERGE = CFG.preemptMerge !== false;
+let lastPreemptAt = 0;
+let preemptChain = 0;
 let current = null; // { item, child, startedAt }
 
 // 【2026-10-07】桌面端打开机器人会话时会持有内核写租约（session.lock），桥接的 CLI 会拿到
@@ -2441,7 +2458,16 @@ let leaseWaitStartedAt = 0; // 非 0 表示当前任务正处于「等桌面端�
 
 function runDsh(task, notify, chKey, senderId, addr) {
   return new Promise((resolve, reject) => {
-    queue.push({ task, resolve, reject, notify, chKey: chKey || MASTER_KEY, senderId: String(senderId || ''), addr: String(addr || '') });
+    const ck = chKey || MASTER_KEY;
+    const sender = String(senderId || '');
+    // 【2026-12-22 优化】同一个人重复发来完全相同、且还在排队的消息：不重复入队（回 SKIP，调用方静默结束）。
+    const txt = String(task || '').trim();
+    if (txt && queue.some((it) => it.chKey === ck && String(it.senderId) === sender && !it.preempting && String(it.task || '').trim() === txt)) {
+      info('重复消息已在队列中，跳过重复入队: "' + txt.slice(0, 40) + '"');
+      try { resolve('SKIP'); } catch (_) {}
+      return;
+    }
+    queue.push({ task, resolve, reject, notify, chKey: ck, senderId: sender, addr: String(addr || '') });
     maybePreempt();
     pump();
   });
@@ -2452,11 +2478,20 @@ function maybePreempt() {
   const cur = current;
   if (!running || !cur || !cur.child) return;
   if (cur.item.preempting) return;
-  if ((cur.item.preemptCount || 0) >= MAX_PREEMPT) return;
   const age = Date.now() - (cur.startedAt || 0);
   if (age < PREEMPT_AFTER_MS) return;
+  if (preemptChain >= MAX_PREEMPT) {
+    info('插队预算已用完（连续打断 ' + preemptChain + ' 次），让当前任务做完；新消息排队等: "' + String(cur.item.task).slice(0, 40) + '"');
+    return;
+  }
+  if (Date.now() - lastPreemptAt < PREEMPT_COOLDOWN_MS) {
+    info('插队冷却中（距上次 ' + Math.round((Date.now() - lastPreemptAt) / 1000) + 's < ' + Math.round(PREEMPT_COOLDOWN_MS / 1000) + 's），新消息先排队');
+    return;
+  }
   cur.item.preempting = true;
   cur.item.preemptCount = (cur.item.preemptCount || 0) + 1;
+  lastPreemptAt = Date.now();
+  preemptChain++;
   info('插队：当前任务已跑 ' + Math.round(age / 1000) + 's，先挂起它（第 ' + cur.item.preemptCount + ' 次）: "' + String(cur.item.task).slice(0, 40) + '"');
   try { cur.child.kill('SIGKILL'); } catch (_) {}
 }
@@ -2667,11 +2702,31 @@ function pump() {
     running = false;
     if (current && current.item === item) current = null;
     // 【2026-10-22 插队】这一轮是被新消息挂起的：不发任何「没答上」（用户根本没看到它），
-    // 排到队尾重跑，让新消息先得到回复。preemptCount 在抢占那一刻就已累加。
+    // 让新消息先得到回复。preemptCount 在抢占那一刻就已累加。
     if (item.preempting) {
       item.preempting = false;
-      queue.push(item);
-      info('被插队的任务已排到队尾重跑: "' + String(item.task).slice(0, 40) + '"');
+      let merged = null;
+      if (PREEMPT_MERGE) {
+        // 【2026-12-22 优化】并进下一条同渠道、同发送人的待答消息，一起回答一次；不再单独重跑（不再重复回答）。
+        const join = '\n\n【补充：对方还没等到上一条的回答，又发来下一条；请把这两条放在一起回答，只回一次，别重复】\n';
+        for (let qi = 0; qi < queue.length; qi++) {
+          const cand = queue[qi];
+          if (cand === item || cand.preempting) continue;
+          if (cand.chKey !== item.chKey || String(cand.senderId) !== String(item.senderId)) continue;
+          if (String(item.task).length + String(cand.task).length + join.length > MAX_MERGED_TASK_CHARS) continue;
+          cand.task = String(item.task) + join + String(cand.task);
+          merged = cand;
+          break;
+        }
+      }
+      if (merged) {
+        info('被插队的任务已并入最新消息一起回答（不单独重跑）: "' + String(item.task).slice(0, 40) + '" -> "' + String(merged.task).slice(-40) + '"');
+        // 被并入的那条的调用方已经不需要再发消息了：回 SKIP 让它安静收尾（清掉 ack/进度计时器，不发任何东西）。
+        try { item.resolve('SKIP'); } catch (_) {}
+      } else {
+        queue.push(item);
+        info('被插队的任务已排到队尾重跑: "' + String(item.task).slice(0, 40) + '"');
+      }
       pump();
       return;
     }
@@ -2821,6 +2876,8 @@ function pump() {
       }
     }
 
+    // 【2026-12-22 优化】有任务正常答完 → 插队预算复位（下一次长任务里还能让新消息插一次队）。
+    preemptChain = 0;
     resolve(answer);
     pump();
   });

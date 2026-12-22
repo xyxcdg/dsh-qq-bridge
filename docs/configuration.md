@@ -101,6 +101,8 @@
 | `sessionRecycle.maxAgeHours / ageScope` | 按年龄换代；`ageScope=group` 时只对群生效 |
 | `sessionRecycle.maxInputTokens` | 换代阈值：本轮上下文 `totalTokens` 峰值达到它即换代；默认 `1000000`（1M），面板 / MCP 可调范围 `10000-1000000` |
 | `sessionRecycle.idleMinutes` | 空闲换代：距该渠道最后一条用户消息超过多少分钟就自动换代（每分钟巡检一次，任务进行中/排队中的渠道等本轮结束再换）；默认 `30`，填 `0` 关闭 |
-| `preemptAfterMs / maxPreempt` | 插队阈值与每轮最多插队次数 |
+| `preemptAfterMs / maxPreempt` | 插队阈值与连续插队预算：任务跑过 `preemptAfterMs` 才可被新消息打断；连续打断达到 `maxPreempt` 次后不再打断，直到有任务正常答完。被打断的任务会并入下一条同渠道同发送人的待答消息，一起回答一次（不再单独重跑） |
+| `preemptCooldownMs` | 两次插队的最短间隔（毫秒），默认 `15000`；冷却期内新消息只排队、不打断当前任务。填 `0` 关闭冷却（仍受 `maxPreempt` 限制） |
+| `maxMergedTaskChars / preemptMerge` | 合并后任务正文的长度上限（默认 `4000`，超长则退回队尾重跑）与开关（默认 `true`；填 `false` 退回旧的「被打断 → 排到队尾重跑」行为） |
 | `turnRetryCount` | 模型传输失败时的静默重试次数 |
 | `imageKeepDays` | 历史图片清理天数 |
