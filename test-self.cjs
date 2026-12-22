@@ -24,8 +24,8 @@ const up = st.relations['private:1'].closeness;
 ok('常来亲近度上升', up > 30, 'closeness=' + up);
 S.observe(st, { chKey: 'private:1', name: '老爹', text: '你记错了，是 23 号', now: now + 600000 });
 ok('被纠正后亲近度下降', st.relations['private:1'].closeness < up, 'closeness=' + st.relations['private:1'].closeness);
-ok('纠正写入自我认知', st.habits.length === 1 && st.habits[0].text.includes('记错了'), JSON.stringify(st.habits));
-ok('自我认知进提示词', S.selfBlock(st, 'private:1', now + 600000).includes('别重犯'));
+ok('纠正写入自我认知（只留教训，不复读伤人的原话）', st.habits.length === 1 && st.habits[0].text.includes('纠正过一次') && !st.habits[0].text.includes('记错了'), JSON.stringify(st.habits));
+ok('自我认知进提示词（提醒先确认，不重复原话）', S.selfBlock(st, 'private:1', now + 600000).includes('说话前先确认清楚'));
 
 // 4) 心事：牵挂 + 注入 + 说过之后不再出现
 st = { relations: { 'private:2': { closeness: 60, lastAt: now - 50 * 3600000, impression: '' } } };

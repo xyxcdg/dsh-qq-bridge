@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.4.0
+
+插件内核 v2 + 人格表达调优：把 QQ 端的「语气、表情、主动、思考」从零散参数收成可自检的能力插件。
+
+- **插件重设计**：新增 `plugins/manifest.json`（唯一注册表，32 个能力插件）与 `plugins/runtime.cjs`（装载/依赖校验/故障隔离/`health()`/事件总线 `on/off/emit`）；`plugins/index.js` 改为清单驱动并兼容旧 `map/get/list/manifest`；`plugins/selftest-all.cjs` 改为清单驱动（38 项检查）。
+- **新增 `plugins/expression`**：纯策略包——办事长回答自动降表情概率到 15%、分条中途表情兼容新旧配置键、最近 20 张不重复、长任务进度提示一次性（60 秒只说一次，不再每 90 秒刷）。`bridge.js` 通过插件内核取用。
+- **语气**：`replyStyle.promptPrefix` 去重缩短（213 字）；口癖只注入最多 2 条并排除 `唔/欸/呜` 等填充词；删掉被反复注入的旧伤原话，改成「说话前先确认清楚」；小怨气每次最多 1 条且不鼓励翻旧账；state 清掉 17 条旧怨气。
+- **主动搭话**：每天 6→4 次、两次主动至少隔 2.5 小时、18 点前最多用 3 次（给晚上留一次）、连续被无视 2 次收口、基础概率 0.55；主动思考不再吐 QQ/群号（改「那个群」「一个老朋友」），在场动作去掉「在等你说话但装作没在等」。
+- **配置示例修复**：`allowedPrivateUsers`/`allowedGroups`/`openTriggerGroups` 改为字符串数组（桥接按字符串比较，示例用数字会让新用户直接忽略消息）；同步新默认值、新话术。
+- **测试**：新增 `test-proactive-tune.cjs`（7 项）、`plugins/expression/selftest.cjs`；更新 `test-grow.cjs`、`test-self.cjs`、`test-humanize.cjs`、`test-sandbox-deps.cjs`；`npm test` 全绿。
+- 同步 live 历史差异：`file-inbox.cjs`、`inner-life.cjs`、`mcp-qqbot.cjs`、`panel-*`、`voice/*`、`dept-watch/*` 等。
+- 回滚：还原 `bridge.js`、`proactive.cjs`、`grow.cjs`、`self.cjs`、`mood.cjs`、`aliveness.cjs`、`plugins/` 与 `bridge.config.example.json` 到 1.3.4。
+
 ## 1.3.4
 
 修 QQ 端「越催越慢、同一句答两遍」：插队不再把被打断的任务排回队尾单独重跑。

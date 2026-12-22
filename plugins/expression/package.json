@@ -1,0 +1,14 @@
+{
+  "name": "dafeiyu-expression",
+  "version": "1.0.0",
+  "private": true,
+  "description": "大肥鱼·表达节制：办事回答降表情概率、兼容新旧配置键、一次性进度提示、表情去重窗口（qq-bridge 内部插件包）",
+  "main": "index.js",
+  "type": "commonjs",
+  "scripts": {
+    "test": "node selftest.cjs"
+  },
+  "dsh": {
+    "note": "这不是 DSH 插件（不进 profile），是 qq-bridge 的内部能力插件：目录一个、入口一个、清单一条、自检一条命令。"
+  }
+}

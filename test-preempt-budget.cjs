@@ -22,9 +22,8 @@ function setup() {
   for (const f of fs.readdirSync(SRC)) {
     if (/\.(c?js)$/.test(f)) fs.copyFileSync(path.join(SRC, f), path.join(DIR, f));
   }
-  fs.copyFileSync(path.join(SRC, 'fixtures', 'stub-dsh-preempt.cjs'), path.join(DIR, 'stub-dsh.cjs'));
-  const cfgFile = fs.existsSync(path.join(SRC, 'bridge.config.json')) ? path.join(SRC, 'bridge.config.json') : path.join(SRC, 'bridge.config.example.json');
-  const cfg = JSON.parse(fs.readFileSync(cfgFile, 'utf8'));
+  fs.copyFileSync(path.join(SRC, 'tmp', 'stub-dsh-preempt.cjs'), path.join(DIR, 'stub-dsh.cjs'));
+  const cfg = JSON.parse(fs.readFileSync(path.join(SRC, 'bridge.config.json'), 'utf8'));
   cfg.onebotWs = 'ws://127.0.0.1:' + PORT;
   cfg.notifyOnStartup = false;
   cfg.sessionLock = { enabled: false };
@@ -39,7 +38,7 @@ function setup() {
   cfg.maxPreempt = 2;
   cfg.preemptCooldownMs = 0;
   cfg.preemptMerge = true;
-  cfg.privateTriggerForOthers = true;
+  cfg.privateTriggerForOthers = false;
   cfg.proactive = Object.assign({}, cfg.proactive, { enabled: false });
   cfg.voice = Object.assign({}, cfg.voice, { enabled: false, eggChance: 0, originalChance: 0 });
   cfg.endSticker = Object.assign({}, cfg.endSticker, { enabled: false });
@@ -70,14 +69,11 @@ function run() {
         else if (m.action === 'get_group_member_list') data = [];
         ws.send(JSON.stringify({ status: 'ok', retcode: 0, data, echo: m.echo }));
       });
-      const cfgNow = JSON.parse(fs.readFileSync(path.join(DIR, 'bridge.config.json'), 'utf8'));
-      const selfId = cfgNow.selfQQ || 10001;
-      const userId = cfgNow.masterQQ || 10002;
       const send = (text, id) => ws.send(JSON.stringify({
-        post_type: 'message', message_type: 'private', self_id: selfId,
-        user_id: userId, message_id: 'bgt-' + id, raw_message: text,
+        post_type: 'message', message_type: 'private', self_id: 2659580483,
+        user_id: 3384853894, message_id: 'bgt-' + id, raw_message: text,
         message: [{ type: 'text', data: { text } }],
-        sender: { user_id: userId, nickname: 'tester' },
+        sender: { user_id: 3384853894, nickname: 'tester' },
       }));
       setTimeout(() => send('慢任务：数到二十', 1), 1500);
       setTimeout(() => send('快问题：现在几点了', 2), 3500);

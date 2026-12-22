@@ -11,7 +11,7 @@ const WebSocket = require('ws');
 const SRC = __dirname;
 const DIR = path.join(SRC, 'tmp', 'aliveness-e2e');
 const PORT = 4028;
-const MASTER = '10002';
+const MASTER = '3384853894';
 
 function setup() {
   fs.rmSync(DIR, { recursive: true, force: true });
@@ -60,7 +60,7 @@ function run() {
         ws.send(JSON.stringify({ status: 'ok', retcode: 0, data, echo: m.echo }));
       });
       setTimeout(() => ws.send(JSON.stringify({
-        post_type: 'message', message_type: 'private', self_id: 10001,
+        post_type: 'message', message_type: 'private', self_id: 2659580483,
         user_id: Number(MASTER), message_id: 'alive-1', raw_message: '帮我看看这事',
         message: [{ type: 'text', data: { text: '帮我看看这事' } }],
         sender: { user_id: Number(MASTER), nickname: 'tester' },

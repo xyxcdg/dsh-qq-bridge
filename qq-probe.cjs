@@ -2,7 +2,7 @@
 // qq-probe.cjs — 探测 OneBot 账号是否真的在线（端口活着不等于能对话）。
 // 用法: node qq-probe.cjs   输出一行 JSON: {ok, online, good, userId, nickname, error}
 const WebSocket = require('ws');
-const TOKEN = process.env.QQ_BRIDGE_TOKEN || 'YOUR_ONEBOT_TOKEN';
+const TOKEN = process.env.QQ_BRIDGE_TOKEN || 'dsh-qq-bridge-2026';
 const URL = process.env.QQ_ONEBOT_WS || 'ws://127.0.0.1:3001';
 const out = (o) => { process.stdout.write(JSON.stringify(o) + '\n'); process.exit(0); };
 const ws = new WebSocket(URL, { headers: { Authorization: 'Bearer ' + TOKEN } });

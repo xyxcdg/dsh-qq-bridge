@@ -18,7 +18,7 @@ const WebSocket = require('ws');
 const SRC = __dirname;
 const DIR = path.join(SRC, 'tmp', 'localchat-e2e');
 const PORT = 3998;
-const USER = 10002;
+const USER = 3384853894;
 
 function setup() {
   fs.rmSync(DIR, { recursive: true, force: true });
@@ -92,7 +92,7 @@ function main() {
         const msg = MSGS[i++];
         const evt = {
           post_type: 'message', message_type: msg.group ? 'group' : 'private',
-          self_id: 10001, user_id: USER, message_id: 'lc-' + Date.now() + '-' + i,
+          self_id: 2659580483, user_id: USER, message_id: 'lc-' + Date.now() + '-' + i,
           raw_message: msg.text, message: [{ type: 'text', data: { text: msg.text } }],
           sender: { user_id: USER, nickname: 'tester', card: 'tester' },
         };

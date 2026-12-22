@@ -120,10 +120,10 @@ function addGrievance(list, text, now, max) {
 function grievanceBlock(list, now) {
   const arr = Array.isArray(list) ? list.filter((g) => g && g.at) : [];
   if (!arr.length) return '';
-  const items = arr.slice(-3).map((g) => {
+  const items = arr.slice(-1).map((g) => {
     const hrs = Math.round((now - g.at) / 3600000);
     const when = hrs < 1 ? '刚刚' : hrs < 24 ? hrs + ' 小时前' : Math.round(hrs / 24) + ' 天前';
-    return '· ' + when + '{ADDR}说「' + String(g.text).slice(0, 24) + '」——你还记着，可以撒娇式翻旧账，但别真生气。';
+    return '· ' + when + '{ADDR}说「' + String(g.text).slice(0, 24) + '」——你还可以轻轻撒个娇提一句，但不要拿来指责、也别反复说。';
   });
   return '\n【你还记着的小事】' + items.join('\n');
 }

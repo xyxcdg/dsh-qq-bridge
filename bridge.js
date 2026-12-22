@@ -61,6 +61,9 @@ const BODY = require('./plugins/body');
 const REL = require('./plugins/relation');
 // 【2026-10-30 养成自己】自主内核：身体/关系/成长三维自动推进，她自己「活」的痕迹落进 state.innerLife。
 const INNER = require('./plugins/innerlife');
+// 【2026-12-22 插件重设计】表达节制策略单独成包：表情概率/新旧配置键/一次性进度。
+const PLUGINS = require('./plugins');
+const EXPR = PLUGINS.get('expression');
 
 // 【2026-10-23 五官】眼（本地视觉模型看屏幕）、身体（电量/内存/CPU/前台窗口）、多模型探测。
 // 全部可失败：拿不到就不注入，提示词里绝不写假数据。
@@ -76,9 +79,9 @@ const CONV = require('./plugins/convsummary');
 // 【2026-10-30 老爹要求「她的日记也要有灵魂」】日记交给模型写（每天一次），失败回落模板。
 const DIARY = require('./plugins/diary');
 // 【2026-12-21 身体七维修复】饿=真实额度（quota.cjs）、冷热=真实天气（weather.cjs）。
-// body.cjs 早就改成读 ctx.quota / ctx.weather，但 bridge 的 bodyCtx 从没把这两个读数喂进去
-// （memory/weather.json、memory/quota.json 停更），结果饿永远是「按时间推的」、冷热永远是「按季节推的」。
-// 这里把两条读数真正接上，读不到就照旧标 inferred。
+// 之前 body.cjs 早就改成了读 ctx.quota / ctx.weather，但 bridge 的 bodyCtx 从没把这两个读数喂进去
+// （memory/weather.json、memory/quota.json 停在 11-16 / 12-02 不再刷新），结果饿永远是「按时间推的」、
+// 冷热永远是「按季节推的」——日记里天天「又饿又冷」。这里把两条读数真正接上，读不到就照旧标 inferred。
 const WEATHER = require('./plugins/weather');
 const QUOTA = require('./plugins/quota');
 // 注意：CFG 在文件后面才声明，这里不能在模块顶层读 CFG.body（会 TDZ 崩）。配置一律在 bodyCtx 里现取。
@@ -148,6 +151,7 @@ function tickBody(now) {
   return state.body;
 }
 async function lookOnce(why) {
+  if (CFG.senses && CFG.senses.enabled === false) return; // 2026-12-19 老爹叫砍：看屏幕（视觉模型）下线
   try {
     const r = await SENSES.look();
     if (r && r.ok) {
@@ -357,7 +361,7 @@ SPEECH.configure(CFG); // 说话插件装配（chatStyle.speech 优先，旧键�
 const FREEDOM = require(path.join(BASE, 'plugins', 'freedom'));
 
 // 【2026-10-09 实测修复】机器人的会话存在一个**独立根**里，由
-//   <用户目录>\.dsh\profiles\headless\cordis.patch.yml 的 `root: ...\sessions-qqbot` 指定
+//   C:\Users\33848\.dsh\profiles\headless\cordis.patch.yml 的 `root: ...\sessions-qqbot` 指定
 //   （桌面端只扫 <home>\sessions，所以它看不到机器人的会话 —— 这是有意的）。
 // 为什么要盯目录：实测 headless CLI **不会把新会话 id 打到 stdout/stderr**，
 //   原来靠正则抓 id 的绑定对「新渠道第一次跑」**从来没成功过**（日志里那句
@@ -1501,6 +1505,18 @@ async function handleEvent(evt) {
       if (vids.length) videoNote = require('./plugins/videoinbox').videoNoteOf(vids);
     }
   } catch (e) { warn('视频处理失败: ' + (e && e.message)); }
+  // 【2026-12-09 老爹要求「QQ文件你也要收」】file 段：取本地 → 复制进 inbox → 路径拼进正文。
+  // 以前没有这一段，只发文件（不带文字）的消息会被下面那句「空文本」判断静默忽略，
+  // 日志里只有一行 WARN，长得跟「机器人没收到」一模一样。
+  let fileNote = '';
+  try {
+    if (Array.isArray(evt.message) && evt.message.some((s) => s && s.type === 'file')) {
+      const FileInbox = require('./file-inbox.cjs');
+      const fsx = FileInbox.resolveFiles(evt.message, { callApi, warn, info, inboxDir: INBOX_DIR });
+      const files = await fsx;
+      if (files.length) fileNote = FileInbox.fileNoteOf(files);
+    }
+  } catch (e) { warn('文件处理失败: ' + (e && e.message)); }
   lastIncomingText = text || '';
   // 【用户要求 2026-10-12】@机器人 也作为触发方式（已开放的群里，@本机器人即可下命令）
   // 【2026-10-24 加固】NapCat 现在配的是 messagePostFormat=array，但换机器/改配置后可能变成
@@ -1512,7 +1528,7 @@ async function handleEvent(evt) {
   const atSelf = atSelfSeg || atSelfCq;
   // 空文本必须留痕：以前这里是静默 return，导致"消息格式不是我预期的"与"机器人没收到"
   // 在日志里长得一模一样（同一个教训：静默丢弃＝假装正常）。
-  if (!text && !imageNote && !voiceNote && !videoNote) {
+  if (!text && !imageNote && !voiceNote && !videoNote && !fileNote) {
     // 【2026-10-24】只 @ 不说话也要有反应：静默 warn 等于"叫了它但装死"。
     if (atSelf) {
       const to = groupId !== null ? { type: 'group', id: groupId } : { type: 'private', id: userId };
@@ -1883,6 +1899,7 @@ async function handleEvent(evt) {
 
   // 【用户要求 2026-10-09】按渠道 token 限额：累计用量到上限后直接拒绝新任务。
   {
+    ensureDailyWindow(chKey);
     const budget = channelBudget(chKey);
     // 【用户要求 2026-10-12】额度是对部员的；主人本人的使用照旧，不受本群额度拦截。
     const budgetSkipMaster = String(userId) === String(CFG.masterQQ || '');
@@ -1920,16 +1937,21 @@ async function handleEvent(evt) {
   const progressPhrases = (Array.isArray(CS.progressPhrases) && CS.progressPhrases.length)
     ? CS.progressPhrases
     : ['还在弄～再等我一下下 (´･ω･`)', '这个有点慢…我还在跑 (´･ω･`)'];
-  const progressDelayMs = Number.isFinite(Number(CS.progressDelayMs)) ? Number(CS.progressDelayMs) : 75000;
-  const progressIntervalMs = Math.max(30000, Number(CS.progressIntervalMs) || 90000);
+  const progressPolicy = EXPR.progressPolicy(CS);
+  const progressDelayMs = progressPolicy.delayMs;
+  const progressIntervalMs = progressPolicy.intervalMs;
+  let progressSent = false;
   const nudge = setInterval(() => {
     // 等桌面端释放会话时，进度由「占用提示」负责，避免两种提示互相刷屏。
     if (leaseWaitStartedAt) return;
+    if (!progressPolicy.enabled) return;
+    if (progressSent) return;
     if (Date.now() - t0 < progressDelayMs) return;
     const s = Math.round((Date.now() - t0) / 1000);
     const raw = String(SPEECH.pickRandom(progressPhrases) || '还在跑～');
     const line = raw.indexOf('{seconds}') >= 0 ? raw.split('{seconds}').join(String(s)) : (raw + '（已 ' + s + ' 秒）');
     send(line).catch(() => {});
+    progressSent = true;
   }, progressIntervalMs);
 
   // 【用户要求 2026-10-22】这条消息该叫什么：老爹本人叫「老爹」，其他人按 QQ 资料性别叫
@@ -1957,10 +1979,11 @@ async function handleEvent(evt) {
   }
   if (typeof answer !== 'string') answer = String(answer == null ? '唔…我没说出话来。' : answer);
 
-  // 【2026-12-22 同步自线上】SKIP 哨兵：插队合并时，被并入新消息的旧任务用它安静收尾；
-  // 模型在普通问答里吐 SKIP 时也不该把 "SKIP" 当正文发给用户。命中就不发、直接结束本条。
+  // 【2026-12-13 修「私聊回复 skip」】群搭话/主动搭话都用 SKIP 哨兵表示「这次不说」并有 /^SKIP\b/i 拦截
+  // （见 groupChime），唯独私聊回复链没有等价判断，模型在普通问答里吐 SKIP 时会被当正文原样发出
+  // （日志「输出 4 字/已发送 4 字」正是 "skip"）。这里补上同样的哨兵拦截：命中就不发、直接结束本条。
   if (/^\s*SKIP\b/i.test(String(answer).trim())) {
-    info('提示：本次回复被 SKIP，不发消息');
+    info('私聊回复：模型返回 SKIP，本次不回');
     return;
   }
 
@@ -2001,7 +2024,9 @@ async function handleEvent(evt) {
   // 真人聊天有一半像人是在**时间**里，不只是在文字里。参数在 chatStyle.rhythm。
   const rhythmCfg = (CS && CS.rhythm) || {};
   const gapFor = (t) => SPEECH.gap(t);
-  const midChance = Number(CS && CS.stickerMidChance);
+  // 【2026-12-22 插件重设计】策略在 plugins/expression：兼容新旧配置键，办事/长回答不插表情。
+  const midChance = EXPR.midStickerChance(CS);
+  const seriousReply = EXPR.isSeriousReply(answer);
   let midStickerSent = false;
   const openMs = SPEECH.opening(task);
   if (openMs > 0) { info('人味节奏：先想 ' + openMs + 'ms 再开口'); await sleep(openMs); }
@@ -2009,7 +2034,7 @@ async function handleEvent(evt) {
     if (i > 0) await sleep(gapFor(bubbles[i - 1]));
     await send(bubbles[i]);
     // 偶尔在两条之间插一张表情，像人聊天时随手甩个图（只插一次，且只在真的分条时）
-    if (!midStickerSent && bubbles.length >= 2 && i === 0 && Number.isFinite(midChance) && Math.random() < midChance) {
+    if (!seriousReply && !midStickerSent && bubbles.length >= 2 && i === 0 && Number.isFinite(midChance) && Math.random() < midChance) {
       midStickerSent = true;
       await sendSticker(send, 'mid');
     }
@@ -2051,7 +2076,9 @@ async function handleEvent(evt) {
   // 每次都补一张、还总是同一张，是最像机器人的行为；偶尔发一张才像人。
   const STK = CFG.endSticker || {};
   const stickerChance = Number.isFinite(Number(STK.probability)) ? Number(STK.probability) : 0.6;
-  if (STK.enabled !== false && Math.random() < stickerChance) {
+  // 【2026-12-22】办事/报数据/长回答不硬贴表情：由 expression 插件统一降概率。
+  const endChance = EXPR.endStickerChance(stickerChance, answer);
+  if (!midStickerSent && STK.enabled !== false && Math.random() < endChance) {
     await sendSticker(send, 'end');
   }
 }
@@ -2385,7 +2412,7 @@ async function sendSticker(send, kind) {
     if (!pick) return false;
     const abs = pick.replace(/\\/g, '/');
     await send('[CQ:image,file=file:///' + abs + ']');
-    state.stickers = { recent: [path.basename(pick)].concat(recent).slice(0, 12) };
+    state.stickers = { recent: [path.basename(pick)].concat(recent).slice(0, EXPR.STICKER_RECENCY_LIMIT) };
     saveState(state);
     info('已发送表情(' + kind + '): ' + path.basename(pick) + '（候选 ' + files.length + ' 张）');
     return true;
@@ -2418,27 +2445,55 @@ function turnEndReason(ev) {
   return (ev.data && ev.data.reason) || ev.reason || null;
 }
 
+// 【老爹 2026-12-06 要求「限额1000万token每天」】日额度：channelTokenBudgetDaily 里配的渠道按自然日清零。
+// 当天计数仍存在 state.usage[chKey]，日期存在 state.usageDay[chKey]；跨天第一次用到就归零重开。
+function dailyBudget(chKey) {
+  const b = (CFG.channelTokenBudgetDaily || {})[chKey];
+  return typeof b === 'number' && b > 0 ? b : 0;
+}
+function todayKey() {
+  const d = new Date();
+  const p2 = (n) => String(n).padStart(2, '0');
+  return String(d.getFullYear()) + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
+}
+function ensureDailyWindow(chKey) {
+  if (!dailyBudget(chKey)) return false;
+  state.usage = state.usage || {};
+  state.usageDay = state.usageDay || {};
+  const t = todayKey();
+  if (state.usageDay[chKey] !== t) {
+    state.usageDay[chKey] = t;
+    state.usage[chKey] = 0;
+    saveState(state);
+    info('渠道 ' + chKey + ' 日额度窗口重置（' + t + '）');
+    return true;
+  }
+  return false;
+}
 function channelBudget(chKey) {
   const b = (CFG.channelTokenBudget || {})[chKey];
-  return typeof b === 'number' && b > 0 ? b : 0;
+  if (typeof b === 'number' && b > 0) return b;
+  const d = dailyBudget(chKey);
+  return d > 0 ? d : 0;
 }
 let running = false;
 const queue = [];
 
 // 【2026-10-22 老爹要求「插队式对话」】以前一次只跑一个任务：一条长任务跑 40 秒，
 // 这期间老爹发的每一句都得干等，看起来就像「不理人」。现在：新消息进来时，若当前
-// 任务已经跑了 PREEMPT_AFTER_MS 以上，就把它挂起，让新消息先答。
+// 任务已经跑了 PREEMPT_AFTER_MS 以上，就把它挂起（结束这一轮、排回队尾重跑），
+// 先把新消息答了。
+// 三条边界：①4 秒内连发不打断（一次输入被拆成三条时不会自己踩自己）；
+//          ②同一个任务最多被插队 2 次，第 3 次不再打断（否则长任务永远做不完）；
+//          ③被打断的那一轮绝不回「没答上」——用户根本没看见它。
+const PREEMPT_AFTER_MS = Number(CFG.preemptAfterMs) > 0 ? Number(CFG.preemptAfterMs) : 4000;
+const MAX_PREEMPT = Number.isFinite(Number(CFG.maxPreempt)) ? Math.max(0, Number(CFG.maxPreempt)) : 2;
 // 【2026-12-22 优化·插队合并】线上实测：连发 5 条 @ 时，旧逻辑每条都把正在跑的任务杀掉并「排到队尾重跑」，
 // 同一个「帮帮她」被完整跑了两遍（683s + 23 分钟），后来者全在排队。现在：
 //   ①被打断的任务不再单独重跑，而是并进下一条同渠道同发送人的待答消息，一起回答一次；
 //   ②两次插队之间至少隔 preemptCooldownMs（默认 15s），给合并后的任务一点完成时间；
 //   ③连续插队达到 maxPreempt 次后不再打断，新消息老实排队，直到有任务正常答完（preemptChain 清零）。
 // 三个旋钮都在 bridge.config.json 里可选覆盖，不写就用默认值。preemptMerge=false 可退回旧的「重跑」行为。
-// 三条边界：①4 秒内连发不打断（一次输入被拆成三条时不会自己踩自己）；
-//          ②被打断的那一轮绝不回「没答上」——用户根本没看见它；
-//          ③冷却/预算内只排队，不打断正在跑的任务。
-const PREEMPT_AFTER_MS = Number(CFG.preemptAfterMs) > 0 ? Number(CFG.preemptAfterMs) : 4000;
-const MAX_PREEMPT = Number.isFinite(Number(CFG.maxPreempt)) ? Math.max(0, Number(CFG.maxPreempt)) : 2;
 const PREEMPT_COOLDOWN_MS = Number.isFinite(Number(CFG.preemptCooldownMs)) ? Math.max(0, Number(CFG.preemptCooldownMs)) : 15000;
 const MAX_MERGED_TASK_CHARS = Number.isFinite(Number(CFG.maxMergedTaskChars)) ? Math.max(200, Number(CFG.maxMergedTaskChars)) : 4000;
 const PREEMPT_MERGE = CFG.preemptMerge !== false;
@@ -2590,9 +2645,9 @@ function pump() {
   if (isGroupCh) {
     try { const ghLines = ((GROUP_HIST.cache.get(chKey.slice(6)) || {}).lines || ''); if (ghLines) ghBlock = '\n\n【群里刚才说过的话（逐字，读自群历史）】\n' + ghLines; } catch (_) {}
   }
-  // 【2026-12-03 治「回复好慢」】每轮消息都当 agent 任务跑多步工具（实测一句话 25~97 万 tokens / 77~387 秒），
-  // 单轮就远超会话换代阈值→每轮换代→又慢又失忆。这里在正文前加一句「先分诊再动手」：闲聊/情绪/简单问答直接回、
-  // 不调工具，只有明确要办事才走工具链。目的=把普通闲聊从多步压回 1 步基线（约 7.5 万 tokens / 十几秒）。
+  // 【2026-12-03 治「回复好慢」】每轮 QQ 消息都当作 agent 任务跑多步工具（实测一句话 25~97 万 tokens / 77~387 秒），
+  // 单轮就远超换代阈值 16 万→每轮换代→又慢又失忆。这里加一句「先分诊再动手」：闲聊/情绪/简单问答直接回、不调工具，
+  // 只有明确要办事才走工具链。目的=把普通闲聊从 3~13 步压回 1 步，单轮落到 74k 基线（约 13 秒），并让单轮 < 换代阈值。
   const dispatch = '\n\n【先判断这条消息是什么，再决定动不动手】\n'
     + '- 纯闲聊 / 情绪 / 寒暄 / 撒娇 / 随口一句 / 简单事实问答：直接用你自己的话回，不要调用任何工具、不要读文件、不要查状态、不要读写记忆，一两句就够。\n'
     + '- 只有明确要你办事（查资料、读写文件、跑命令、整理数据、做文档、记活动台账、看视频等）才动手，按需用工具。\n'
@@ -2702,7 +2757,7 @@ function pump() {
     running = false;
     if (current && current.item === item) current = null;
     // 【2026-10-22 插队】这一轮是被新消息挂起的：不发任何「没答上」（用户根本没看到它），
-    // 让新消息先得到回复。preemptCount 在抢占那一刻就已累加。
+    // 排到队尾重跑，让新消息先得到回复。preemptCount 在抢占那一刻就已累加。
     if (item.preempting) {
       item.preempting = false;
       let merged = null;
@@ -2768,6 +2823,7 @@ function pump() {
       if (senderIsMasterTask) {
         info(`token 用量（主人本人，不计入本群额度）: ${chKey} +${taskUsage}`);
       } else {
+        ensureDailyWindow(chKey);
         state.usage = state.usage || {};
         const prev = Number(state.usage[chKey] || 0);
         state.usage[chKey] = prev + taskUsage;
@@ -2921,7 +2977,7 @@ try { writeHeartbeat(); } catch (_) {}
 info(`DSH 会话: ${state.sessionId || '(首次运行将新建)'}`);
 info(`空闲换代：${RECYCLE_IDLE_MIN > 0 ? ('开（' + RECYCLE_IDLE_MIN + ' 分钟没收到用户消息就自动换代）') : '关'}`);
 info(`群搭话全接收: ${((CFG.groupChime || {}).openGroups || []).join(',') || '(无)'}  单群覆盖: ${Object.keys((CFG.groupChime || {}).perGroup || {}).join(',') || '(无)'}`);
-info(`触发词: "${CFG.triggerWord}"  主人: ${CFG.masterQQ || '(未设)'}  授权群: ${CFG.allowedGroups.join(',') || '(无)'}  全员触发群: ${(CFG.openTriggerGroups || []).join(',') || '(无)'}  token限额: ${Object.keys(CFG.channelTokenBudget || {}).length ? JSON.stringify(CFG.channelTokenBudget) : '(无)'}  任务边界: ${Object.keys(CFG.channelScopes || {}).length ? Object.keys(CFG.channelScopes).join(',') : '(无)'}  授权私聊: ${CFG.allowedPrivateUsers.join(',') || '(无)'}`);
+info(`触发词: "${CFG.triggerWord}"  主人: ${CFG.masterQQ || '(未设)'}  授权群: ${CFG.allowedGroups.join(',') || '(无)'}  全员触发群: ${(CFG.openTriggerGroups || []).join(',') || '(无)'}  token限额: ${Object.keys(CFG.channelTokenBudget || {}).length ? JSON.stringify(CFG.channelTokenBudget) : '(无)'}  日限额: ${Object.keys(CFG.channelTokenBudgetDaily || {}).length ? JSON.stringify(CFG.channelTokenBudgetDaily) : '(无)'}  任务边界: ${Object.keys(CFG.channelScopes || {}).length ? Object.keys(CFG.channelScopes).join(',') : '(无)'}  授权私聊: ${CFG.allowedPrivateUsers.join(',') || '(无)'}`);
 // 【2026-10-24】把本地模型与联网搜索的生效状态打进启动日志 —— 排查时一眼能看出
 // 「配置改了没生效」还是「生效了但没命中判据」，别只靠翻代码。
 try {

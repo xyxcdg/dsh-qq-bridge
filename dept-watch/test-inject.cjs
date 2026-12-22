@@ -19,9 +19,9 @@ for (const d of [rawDir, signalsDir, stateDir, logsDir]) fs.mkdirSync(d, { recur
 const cfg = {
   onebotWs: 'ws://127.0.0.1:59999',   // 死端口：连不上 -> 推送走 pending，不真发
   onebotToken: 'x',
-  pushTo: 100000000,
-  selfQQ: '100000001',
-  groups: { '100000002': '示例群' },
+  pushTo: 3384853894,
+  selfQQ: '2659580483',
+  groups: { '1129208356': '文艺部' },
   aggregateWindowMs: 600,
   dedupWindowMs: 60000,
   maxPushPerDay: 12,
@@ -48,7 +48,7 @@ let pass = 0, fail = 0;
 const eq = (n, g, w) => { if (g === w) pass++; else { fail++; console.log('FAIL ' + n + ': got=' + JSON.stringify(g) + ' want=' + JSON.stringify(w)); } };
 const ok = (n, c) => { if (c) pass++; else { fail++; console.log('FAIL ' + n); } };
 
-function line(o) { return JSON.stringify(Object.assign({ t: new Date().toISOString(), group: '100000002', role: 'member', name: 'A2621张三' }, o)) + '\n'; }
+function line(o) { return JSON.stringify(Object.assign({ t: new Date().toISOString(), group: '1129208356', role: 'member', name: 'A2621张三' }, o)) + '\n'; }
 
 const child = spawn(NODE, [MAIN], { env: Object.assign({}, process.env, { DSH_DEPT_WATCH_CONFIG: cfgPath }), stdio: ['ignore', 'pipe', 'pipe'] });
 let childOut = '';

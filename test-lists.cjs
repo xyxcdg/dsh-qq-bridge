@@ -17,7 +17,7 @@ const WebSocket = require('ws');
 const SRC = __dirname;
 const DIR = path.join(SRC, 'tmp', 'lists-test');
 const PORT = 3998;
-const MASTER = '10002';
+const MASTER = '3384853894';
 const FRIEND_M = '2414943105';   // 男性好友
 const FRIEND_F = '2889328590';   // 女性好友（她）
 const STRANGER = '999999999';
@@ -82,7 +82,7 @@ function run() {
         ws.send(JSON.stringify({ status: 'ok', retcode: 0, data, echo: m.echo }));
       });
       const send = (m, i) => ws.send(JSON.stringify({
-        post_type: 'message', message_type: m.group ? 'group' : 'private', self_id: 10001,
+        post_type: 'message', message_type: m.group ? 'group' : 'private', self_id: 2659580483,
         user_id: m.user, message_id: 'l-' + i, raw_message: m.text,
         message: [{ type: 'text', data: { text: m.text } }],
         sender: { user_id: m.user, nickname: 'tester' },

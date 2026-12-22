@@ -14,7 +14,7 @@ const WebSocket = require('ws');
 const SRC = __dirname;
 const DIR = path.join(SRC, 'tmp', 'grow-prompt');
 const PORT = 4027;
-const MASTER = '10002';
+const MASTER = '3384853894';
 
 function setup() {
   fs.rmSync(DIR, { recursive: true, force: true });

@@ -45,6 +45,7 @@
 | `replyStyle.signature` | 尾注（可选） |
 | `chatStyle.ackDelayMs` | 超过多久还没结果才说第一句（默认 9000ms） |
 | `chatStyle.ackPhrases` / `progressPhrases` | 随机话术，支持 `{seconds}` 占位 |
+| `chatStyle.progressDelayMs` / `progressIntervalMs` | 长任务进度提示：延迟多少毫秒后说、多久检查一次；`bridge.js` 现在**整条任务最多只说一次**（60 秒一次，不刷屏） |
 | `chatStyle.bubbleSplit` | 拆条参数：`maxBubbles` / `maxBubbleChars` / `minTotalChars` / `gapMs` / `hardLimit` |
 | `chatStyle.promptBlock` | 「像人一样说话」的硬规则（禁止机器话、别又拆又总结） |
 
@@ -52,12 +53,25 @@
 
 | 键 | 说明 |
 | --- | --- |
-| `endSticker.dir` / `probability` | 表情池目录（相对路径按桥接目录解析）与发送概率 |
+| `endSticker.dir` / `probability` | 表情池目录（相对路径按桥接目录解析）与发送概率；办事/长回答由 `plugins/expression` 自动降为 15% 概率，最近 20 张不重复 |
+| `chatStyle.speech.extras.midStickerChance` | 分条中途插表情概率（兼容旧键 `chatStyle.stickerMidChance`）；办事回答不插 |
 | `voice.enabled` / `engine` | `auto` = edge-tts 失败退 Windows SAPI |
 | `voice.pythonExe` | 带 `edge-tts` 的解释器；留空走 PATH |
 | `voice.privateOnly` | 只在私聊发语音 |
 | `proactive.enabled` | 主动搭话总开关（默认 `false`，建议先观察再开） |
-| `proactive.minSilenceMs` / `maxPerDay` / `quietHours` / `probability` | 门控参数 |
+| `proactive.minSilenceMs` / `maxPerDay` / `quietHours` / `probability` | 门控参数；示例：安静 ≥2 小时、每天 ≤4 次、基础概率 0.55 |
+| `proactive.minGapMs` / `reserveEvening` | 两次主动搭话之间至少隔多久（示例 2.5 小时）；18 点前最多用掉 `maxPerDay-1` 次，给晚上留一次 |
+| `proactive.atmosphere.stopAfterIgnored` | 连续被无视几次当天收口（示例 2） |
+| `proactive.growth.urgeFloor` / `urgeSpan` | 开口冲动换算概率的底与增益（示例 0.5 / 0.6） |
+
+## 能力插件（v2）
+
+`plugins/index.js` 由 `plugins/manifest.json` 声明全部内部能力插件，`plugins/runtime.cjs` 负责装载、依赖检查、故障隔离、健康报告 `health()` 与事件总线 `on/emit`。详见 `plugins/README.md`。
+
+| 键 | 说明 |
+| --- | --- |
+| `plugins/expression` | 纯策略：`isSeriousReply`、`endStickerChance`、`midStickerChance`、`progressPolicy`、最近表情去重窗口 |
+| `node plugins/selftest-all.cjs` | 一条命令校验目录==清单、32 个插件装载、script 入口、事件总线隔离 |
 
 ## DSH
 

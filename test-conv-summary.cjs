@@ -15,7 +15,7 @@ const WebSocket = require('ws');
 const SRC = __dirname;
 const DIR = path.join(SRC, 'tmp', 'conv-summary-test');
 const PORT = 4031;
-const MASTER = '10002';
+const MASTER = '3384853894';
 const GROUP = '1129208356';
 const SID = 'session-test-conv';
 const REAL_SESSION = 'C:/Users/33848/.dsh/sessions-qqbot/--C-Users-33848-.deepseekharness--/session-e712da45-6e3e-4e5d-9f66-bdf5fbbd3e02';
@@ -89,7 +89,7 @@ function run() {
         setTimeout(() => {
           try {
             ws.send(JSON.stringify({
-              post_type: 'message', message_type: 'group', self_id: 10001,
+              post_type: 'message', message_type: 'group', self_id: 2659580483,
               group_id: Number(GROUP), user_id: Number(MASTER),
               sender: { user_id: Number(MASTER), nickname: 'tester', card: 'tester', role: 'owner' },
               message_id: 1, raw_message: '大肥鱼 在吗',
@@ -101,7 +101,7 @@ function run() {
         setTimeout(() => {
           try {
             ws.send(JSON.stringify({
-              post_type: 'message', message_type: 'group', self_id: 10001,
+              post_type: 'message', message_type: 'group', self_id: 2659580483,
               group_id: Number(GROUP), user_id: Number(MASTER),
               sender: { user_id: Number(MASTER), nickname: 'tester', card: 'tester', role: 'owner' },
               message_id: 2, raw_message: '大肥鱼 我们刚才聊到哪了',

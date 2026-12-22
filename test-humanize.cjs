@@ -67,7 +67,7 @@ t('少女口吻 + 偶尔喵（提示词第一段 + 风格开关）', () => {
   assert.strictEqual(CFG.replyStyle.enabled, true, 'replyStyle 被关掉了');
   assert.ok(/少女/.test(CFG.replyStyle.promptPrefix), 'replyStyle 里没有少女口吻');
   assert.ok(/撒娇/.test(CFG.replyStyle.promptPrefix) && /最多一个/.test(CFG.replyStyle.promptPrefix), 'replyStyle 没写清「喵只在撒娇时、一条最多一个」');
-  assert.ok(/人格/.test(CFG.chatStyle.promptBlock) && /大肥鱼/.test(CFG.chatStyle.promptBlock), 'promptBlock 没有把人格写在前面');
+  assert.ok(/人格/.test(CFG.chatStyle.promptBlock) && /(大肥鱼|洄|鲸鱼娘)/.test(CFG.chatStyle.promptBlock), 'promptBlock 没有把人格写在前面');
   assert.ok(CFG.chatStyle.promptBlock.indexOf('人格') < CFG.chatStyle.promptBlock.indexOf('说话方式'), '人格段必须排在说话方式之前');
 });
 

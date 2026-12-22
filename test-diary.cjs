@@ -41,10 +41,10 @@ for (const [name, text] of rej) ok('拒绝：' + name, D.clean(text) === null, J
 const now = Date.now();
 const DAY = 86400000;
 const state = {
-  masterQQ: '10002',
+  masterQQ: '3384853894',
   body: { cold: 40, sick: 48, curious: 60 },
   presence: { doing: '在屋里走来走去' },
-  moods: { 'private:10002': { mood: 'sulky' } },
+  moods: { 'private:3384853894': { mood: 'sulky' } },
   self: {
     born: now - 9 * DAY,
     diary: [{ day: 'y', text: 'x', at: now - DAY }],

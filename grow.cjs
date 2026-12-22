@@ -21,7 +21,7 @@
  *   · 只学自己，不学别人；不因为「有目标」而编造经历。
  */
 
-const MAX_QUIRKS = 4;
+const MAX_QUIRKS = 2;
 const MAX_GOALS = 6;
 const MAX_MIRROR = 10;
 const GOAL_TTL_H = 72;
@@ -40,6 +40,8 @@ function occurrences(hay, needle) {
 
 // 只统计她自己用过的、有辨识度的说法。语气词（啦/吧/啊）太泛，不算「口癖」。
 const QUIRK_CANDIDATES = ['喵呜', '喵', '呜', '诶嘿', '嘿嘿', '好耶', '才不要', '哼', '唔', '欸', '啊这', '真的假的', '算了算了', '不许', '明明'];
+// 这些是语气填充词，注入进提示词只会让她每句都「唔…」「欸…」，不算个人口癖。
+const QUIRK_FILLERS = new Set(['唔', '欸', '呜', '啊这']);
 const SELF_NAME_CANDIDATES = ['本喵', '人家', '我'];
 
 function ensure(g, now) {
@@ -85,8 +87,8 @@ function absorbSelf(g, text, now) {
 }
 
 /** 她习惯怎么自称：统计够 3 次才生效（「我」是默认，不必强调）。 */
-function selfName(g) {
-  const s = ensure(g, Date.now());
+function selfName(g, now) {
+  const s = ensure(g, num(now, Date.now()));
   let best = '', bestN = 0;
   for (const n of SELF_NAME_CANDIDATES) {
     const c = num(s.nameStats[n], 0);
@@ -96,9 +98,9 @@ function selfName(g) {
 }
 
 /** 她自己常用的说法（出现 ≥3 次才算成形，最多 4 条）。 */
-function quirkList(g) {
-  const s = ensure(g, Date.now());
-  return s.quirks.filter((q) => q && num(q.n, 0) >= 3 && q.text).slice(0, MAX_QUIRKS);
+function quirkList(g, now) {
+  const s = ensure(g, num(now, Date.now()));
+  return s.quirks.filter((q) => q && num(q.n, 0) >= 3 && q.text && !QUIRK_FILLERS.has(q.text)).slice(0, MAX_QUIRKS);
 }
 
 /**
@@ -201,12 +203,12 @@ function recordWhy(g, reasons, now) {
 }
 
 /** 语气层：她自己的口癖/自称。日常回复也带这一行（短，几十字）。 */
-function quirkLine(g) {
-  const s = ensure(g, Date.now());
-  const qs = quirkList(s);
-  const nm = selfName(s);
+function quirkLine(g, now) {
+  const s = ensure(g, num(now, Date.now()));
+  const qs = quirkList(s, now);
+  const nm = selfName(s, now);
   const parts = [];
-  if (qs.length) parts.push('你平时说话会自然带这些词：' + qs.map((q) => '「' + q.text + '」').join('、'));
+  if (qs.length) parts.push('你偶尔会带其中一两个词：' + qs.map((q) => '「' + q.text + '」').join('、') + '（别每句都用）');
   if (nm) parts.push('你习惯自称「' + nm + '」');
   if (!parts.length) return '';
   return '【你自己的说话习惯】' + parts.join('；') + '。（自然用，别刻意堆；只影响语气，不影响任何事实。）';
@@ -216,7 +218,7 @@ function quirkLine(g) {
 function growthBlock(g, now) {
   const s = ensure(g, now);
   const parts = [];
-  const q = quirkLine(s);
+  const q = quirkLine(s, now);
   if (q) parts.push(q);
   const goals = s.goals.filter((x) => x && !x.doneAt && !x.expiredAt).slice(-3);
   if (goals.length) {

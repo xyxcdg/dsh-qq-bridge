@@ -13,13 +13,13 @@ function baseState() {
       fatigue: 10,
       thoughts: [{ at: now - 3600000, kind: 'curiosity', text: '为什么电脑用不了', spoken: false }],
       relations: {
-        'private:10002': { closeness: 90, impression: '对我挺好', lastAt: now - 3600000, msgs: 281, reciprocity: 70, familiarity: 60, trust: 80, boundary: 80, caring: 70, weight: 80, attachment: 80 },
+        'private:3384853894': { closeness: 90, impression: '对我挺好', lastAt: now - 3600000, msgs: 281, reciprocity: 70, familiarity: 60, trust: 80, boundary: 80, caring: 70, weight: 80, attachment: 80 },
         'group:1129208356': { closeness: 31, impression: '没正经说过几句', lastAt: now - 2 * DAY, msgs: 1, reciprocity: 30, familiarity: 25, trust: 50, boundary: 62, caring: 40, weight: 32, attachment: 30 },
       },
     },
     body: { sleepy: 0, hungry: 0, cold: 0, hot: 0, sick: 0, pressure: 0, curious: 0, lastAteAt: now - 2 * 3600000 },
     growth: { born: now - 30 * DAY, quirks: [], goals: [], mirror: [], stats: { lines: 0, learned: 0 }, nameStats: {} },
-    lastUserAt: { 'private:10002': now - 3600000 },
+    lastUserAt: { 'private:3384853894': now - 3600000 },
     proactive: { ignoredStreak: 0 },
     perception: { body: { ok: true, cpu: 21, freeMB: 2000, fg: 'test', net: true, battery: 100 }, lastWeb: '（网上）test', lastWebAt: now - 7200000 },
   };
@@ -63,7 +63,7 @@ ok('tick 产出 bodyLine 短语', () => {
 ok('tick 关系七维回中（老爹渠道信任不往下掉太多）', () => {
   let s = baseState();
   s = IL.tick(s, now);
-  const r = s.self.relations['private:10002'];
+  const r = s.self.relations['private:3384853894'];
   assert.ok(r.trust >= 75);
 });
 
@@ -96,8 +96,8 @@ ok('bodySummary 低值返回还行', () => {
 
 ok('relationSummary 含 daysSince', () => {
   const out = IL.relationSummary(baseState().self.relations, null, now);
-  assert.ok(out['private:10002'].daysSince !== null);
-  assert.ok(out['private:10002'].dims.trust >= 0);
+  assert.ok(out['private:3384853894'].daysSince !== null);
+  assert.ok(out['private:3384853894'].dims.trust >= 0);
 });
 
 console.log('pass ' + pass + ' / 10 用例');

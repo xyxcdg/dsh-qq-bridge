@@ -45,7 +45,7 @@ chatStyle:
 ## 一条命令自检（24 项）
 
 ```powershell
-cd <你的 qq-bridge 目录>
+cd C:\Users\33848\.deepseekharness\qq-bridge
 
 node plugins/speech/selftest.cjs            # 24 项全绿才算好
 node plugins/speech/selftest.cjs --bench    # 附带打印节奏分布

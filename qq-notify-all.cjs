@@ -58,7 +58,7 @@ if (!force) {
   } catch (_) {}
 }
 
-const ws = new WebSocket('ws://127.0.0.1:3001', { headers: { Authorization: 'Bearer YOUR_ONEBOT_TOKEN' } });
+const ws = new WebSocket('ws://127.0.0.1:3001', { headers: { Authorization: 'Bearer dsh-qq-bridge-2026' } });
 const call = function (action, params) {
   return new Promise(function (res, rej) {
     const echo = 'n-' + Math.random().toString(36).slice(2, 8);

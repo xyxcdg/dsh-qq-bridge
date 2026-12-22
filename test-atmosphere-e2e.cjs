@@ -75,10 +75,10 @@ function run() {
         ws.send(JSON.stringify({ status: 'ok', retcode: 0, data, echo: m.echo }));
       });
       const send = (text, id) => ws.send(JSON.stringify({
-        post_type: 'message', message_type: 'group', self_id: 10001,
-        user_id: 10002, group_id: Number(GROUP), message_id: 'atm-' + id, raw_message: text,
+        post_type: 'message', message_type: 'group', self_id: 2659580483,
+        user_id: 3384853894, group_id: Number(GROUP), message_id: 'atm-' + id, raw_message: text,
         message: [{ type: 'text', data: { text } }],
-        sender: { user_id: 10002, nickname: 'tester', card: 'tester' },
+        sender: { user_id: 3384853894, nickname: 'tester', card: 'tester' },
       }));
       setTimeout(() => send('今天排练几点集合', 1), 1500);
       // 第二条 2 秒后再来：她刚说完（< selfQuietMs 10 分钟）→ 气氛层必须挡住，连模型都不该叫

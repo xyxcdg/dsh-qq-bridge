@@ -14,7 +14,7 @@ const WebSocket = require('ws');
 const SRC = __dirname;
 const DIR = path.join(SRC, 'tmp', 'digest-prompt');
 const PORT = 4029;
-const MASTER = '10002';
+const MASTER = '3384853894';
 const GROUP_KEEP = '1129208356';
 const GROUP_STALE = '999999001';
 
@@ -77,7 +77,7 @@ function run() {
         let data = {};
         if (m.action === 'get_group_member_info') data = { user_id: p.user_id, sex: 'male', nickname: 'tester' };
         else if (m.action === 'get_stranger_info') data = { user_id: p.user_id, sex: 'male', nickname: 'tester' };
-        else if (m.action === 'get_login_info') data = { user_id: 10001, nickname: '蓝色大肥鱼' };
+        else if (m.action === 'get_login_info') data = { user_id: 2659580483, nickname: '蓝色大肥鱼' };
         else if (m.action === 'send_msg') data = { message_id: 'g1' };
         ws.send(JSON.stringify({ status: 'ok', retcode: 0, data, echo: m.echo }));
       });
@@ -87,7 +87,7 @@ function run() {
       setTimeout(() => {
         try {
           ws.send(JSON.stringify({
-            post_type: 'message', message_type: 'group', self_id: 10001,
+            post_type: 'message', message_type: 'group', self_id: 2659580483,
             group_id: Number(GROUP_KEEP), user_id: Number(MASTER),
             sender: { user_id: Number(MASTER), nickname: 'tester', card: 'tester', role: 'owner' },
             message_id: 1, raw_message: '大肥鱼 今天群里聊了啥',

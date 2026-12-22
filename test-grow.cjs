@@ -30,10 +30,11 @@ t('同一个说法说满 3 次才算她的口癖', () => {
   g = G.absorbSelf(g, '好耶好耶', now);
   assert.ok(G.quirkList(g).some((q) => q.text === '好耶'));
 });
-t('口癖最多 4 条（用得最多的在前）', () => {
+t('口癖最多 2 条（用得最多的在前；唔/欸 等填充词不算）', () => {
   let g = null;
   for (let i = 0; i < 5; i++) g = G.absorbSelf(g && g.quirks ? g : g, '喵 呜 嘿嘿 好耶 才不要 哼 唔 欸', now);
-  assert.ok(G.quirkList(g).length <= 4, 'got ' + G.quirkList(g).length);
+  assert.ok(G.quirkList(g).length <= 2, 'got ' + G.quirkList(g).length);
+  assert.ok(!G.quirkList(g).some((q) => q.text === '唔' || q.text === '欸'));
 });
 t('自称统计够 3 次才生效', () => {
   let g = G.absorbSelf(null, '本喵知道了', now);

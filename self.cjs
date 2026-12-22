@@ -177,7 +177,9 @@ function observe(st, msg) {
     r.lastAt = now;
     if (looksCorrected(text)) {
       s.stats.corrections = num(s.stats.corrections, 0) + 1;
-      const habit = ('被' + (m.name || '对方') + '纠正过：' + (said || text).slice(0, 26));
+      // 【2026-12-22】旧版把对方原话整句存进 habit，再每轮注入「你记得自己出过岔子」，
+      // 结果一句「老爹不要你」被复读几个月。现在只留一句可执行的教训，不存伤人的原话。
+      const habit = ('上次被' + (m.name || '对方') + '纠正过一次，说话前先确认清楚');
       if (!s.habits.some((x) => x && x.text === habit)) s.habits.push({ text: habit, at: now });
       s.habits = s.habits.slice(-MAX_HABITS);
       r.closeness = clamp(num(r.closeness, 30) - 3, 0, 90);
@@ -206,6 +208,15 @@ function observe(st, msg) {
   return s;
 }
 
+/** 渠道的称呼：别让心事里出现一串 QQ 号/群号，读起来像数据库记录。 */
+function channelLabel(k) {
+  const s = String(k || '');
+  if (s.indexOf('private:') === 0) return '一个老朋友';
+  if (s.indexOf('group:') === 0) return '那个群';
+  if (s.indexOf('douyin:') === 0) return '抖音那边';
+  return '一个老朋友';
+}
+
 /** 自己冒出一个念头（不需要外部输入）。用规则而不是再调一次模型，零额外 token。 */
 function think(st, now, opts) {
   const o = opts || {};
@@ -216,7 +227,7 @@ function think(st, now, opts) {
   for (const k of Object.keys(s.relations)) {
     const r = s.relations[k];
     const idleH = r.lastAt ? (now - r.lastAt) / 3600000 : 0;
-    if (idleH > 30 && num(r.closeness, 0) >= 35) cands.push({ kind: 'worry', text: k.replace(/^(private|group):/, '') + ' 已经 ' + Math.round(idleH / 24) + ' 天没出现了，不知道怎么样' });
+    if (idleH > 30 && num(r.closeness, 0) >= 35) cands.push({ kind: 'worry', text: channelLabel(k) + ' 已经 ' + Math.round(idleH / 24) + ' 天没动静了，不知道怎么样' });
   }
   // 2) 好奇：最近一句带问号的话我可能没答透（必须是真话，「?」这种不算）
   const f = s.attention && s.attention.focus ? String(s.attention.focus) : '';
@@ -496,10 +507,7 @@ function selfBlock(st, chKey, now) {
   for (const line of bodyBlock(s, now)) parts.push(line);
   const th = pendingThought(s, now);
   if (th) parts.push('你心里还挂着一件事（可以自然地提一句，不必每条都说）：' + th.text);
-  if (s.habits.length) {
-    const h = s.habits[s.habits.length - 1];
-    parts.push('你记得自己出过岔子：' + h.text + '（这次别重犯）。');
-  }
+  if (s.habits.length) parts.push('你记得自己出过岔子：说话前先确认清楚（不必复述当时那句话）。');
   parts.push('这些只是你的语气和注意力，不是事实来源：数字、名单、路径、时间一律以工具查到的为准，不许拿「我心里觉得」当答案。');
   return parts.join('\n');
 }

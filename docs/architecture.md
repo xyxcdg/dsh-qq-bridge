@@ -92,3 +92,15 @@
 | `voice.cjs` | 引擎链逐个降级，全失败只发文字并记日志 |
 | `asr.cjs` | 转写失败 → 明说「没听清」，不静默丢消息 |
 | `panel-server.cjs` | 只绑 loopback；写操作要 `X-QQBot: 1` 头 |
+
+## 内部能力插件（v2，2026-12-22）
+
+`plugins/` 不再是手写 require 表：
+
+- `manifest.json`：32 个能力插件的唯一声明（id / kind / module / package / description / 可选 requires）。
+- `runtime.cjs`：按清单装载；单个插件失败只记为 `ok:false` + `error`，不拖垮桥接；`health()` 给出总数/已装载/失败/依赖错误；事件总线 `on/off/emit` 带监听器级故障隔离。
+- `index.js`：兼容旧的 `map/get/list/manifest`，新增 `health/on/off/emit`。
+- `expression`：把表情与进度策略从 `bridge.js` 抽出，`bridge.js` 通过 `PLUGINS.get('expression')` 取用。
+- `selftest-all.cjs`：清单驱动自检，校验目录==清单、全部插件健康、script 入口存在、事件总线正常与监听器异常隔离。
+
+失败姿态：内核把失败限制在单个能力；依赖它的调用点仍按原有 `try/catch` 或直接引用路径工作。测试沙箱 `test-sandbox-deps.cjs` 会整棵复制 `plugins/` 并额外带上 `freedom.cjs`，保证 manifest 动态装载在隔离目录也能跑。

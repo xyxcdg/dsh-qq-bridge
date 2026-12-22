@@ -11,9 +11,9 @@ function Check($name, $expected, $actual) {
   else { "FAIL  $name  expected=$expected actual=$actual"; $script:fail++ }
 }
 
-$healthy = '{"ok":true,"online":true,"good":true,"halfLogin":false,"userId":"10001","nickname":"Xilan"}' | ConvertFrom-Json
-$halfLogin = '{"ok":true,"online":true,"good":false,"halfLogin":true,"userId":"10001","nickname":"","status":{"online":true,"good":true}}' | ConvertFrom-Json
-$offline = '{"ok":true,"online":false,"good":false,"halfLogin":false,"userId":"10001","nickname":""}' | ConvertFrom-Json
+$healthy = '{"ok":true,"online":true,"good":true,"halfLogin":false,"userId":"2659580483","nickname":"Xilan"}' | ConvertFrom-Json
+$halfLogin = '{"ok":true,"online":true,"good":false,"halfLogin":true,"userId":"2659580483","nickname":"","status":{"online":true,"good":true}}' | ConvertFrom-Json
+$offline = '{"ok":true,"online":false,"good":false,"halfLogin":false,"userId":"2659580483","nickname":""}' | ConvertFrom-Json
 $wsDead = '{"ok":false,"error":"ws: connect ECONNREFUSED 127.0.0.1:3001"}' | ConvertFrom-Json
 
 Check 'healthy -> true' $true (Test-QqHealthy $healthy)

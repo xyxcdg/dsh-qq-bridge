@@ -60,6 +60,7 @@ QQ 客户端 ──▶ NapCat（OneBot v11）──ws──▶ 本桥 ──spaw
 | `panel-server.cjs` / `panel.html` | 本地控制台（状态、会话、自我状态、日志尾部、白名单配置） |
 | `mcp-qqbot.cjs` | MCP stdio server：`status` / `config_get` / `config_set` / `action` / `panel` |
 | `qq-probe.cjs` / `qq-selfheal.ps1` / `qq-notify-all.cjs` | 账号探活、自愈、全渠道通知 |
+| `plugins/` | 内部能力插件（v2）：`manifest.json` 声明 32 个能力，`runtime.cjs` 负责装载/容错/health/事件总线；`plugins/README.md` 有架构与新增步骤 |
 
 ## 前置条件
 
@@ -134,7 +135,7 @@ node bridge.js --check-stickers
 npm test
 ```
 
-11 个测试，覆盖：触发词解析、`self_id` 陷阱、回复切分、主动搭话门、自我状态、心情迁移、日记、称呼三档（真起一个假 OneBot + 假 DSH，断言**真正发出去的提示词**）、白名单矩阵、插队顺序、按时间换代。
+测试覆盖：触发词解析、`self_id` 陷阱、回复切分、主动搭话门、自我状态、心情迁移、日记、称呼三档（真起一个假 OneBot + 假 DSH，断言**真正发出去的提示词**）、白名单矩阵、插队顺序、按时间换代，以及插件内核自检（`plugins/selftest-all.cjs`，32 个插件 + 事件总线故障隔离）。`bridge.config.json` 从 `bridge.config.example.json` 复制后按需改 `masterQQ`/`selfQQ`/白名单；示例里的白名单是字符串数组，别改成数字。
 
 ## Windows：开机自启 + 自愈
 

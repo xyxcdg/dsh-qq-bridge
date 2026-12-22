@@ -1,4 +1,4 @@
-const CFG = { selfQQ: '10001', triggerWord: '大肥鱼' };
+const CFG = { selfQQ: '2659580483', triggerWord: '大肥鱼' };
 // 复刻修复后的判断
 function selfCheck(evt){
   const senderId = String(evt.user_id || '');
@@ -6,9 +6,9 @@ function selfCheck(evt){
   return 'PASS';
 }
 const cases = [
-  [{ self_id: '10001', user_id: '10002', message: '大肥鱼你好' }, 'PASS'],
-  [{ self_id: '10001', user_id: '2846696173', message: '大肥鱼测试' }, 'PASS'],
-  [{ self_id: '10001', user_id: '10001', message: '机器人自己发的' }, 'DROP(自己发的)'],
+  [{ self_id: '2659580483', user_id: '3384853894', message: '大肥鱼你好' }, 'PASS'],
+  [{ self_id: '2659580483', user_id: '2846696173', message: '大肥鱼测试' }, 'PASS'],
+  [{ self_id: '2659580483', user_id: '2659580483', message: '机器人自己发的' }, 'DROP(自己发的)'],
 ];
 let bad = 0;
 for (const [evt, want] of cases) {

@@ -65,9 +65,7 @@ if (-not $lockOk) { Write-Output "[dept-watch] another guard running, skip"; exi
 try {
   if (Test-Alive) { exit 0 }
   New-Item -ItemType Directory -Force -Path (Join-Path $base 'logs') | Out-Null
-  # 可选：无窗口启动器（避免 console/未签名 exe 弹窗）。用 %DSH_RUN_EXE% 或同目录 dsh-run.exe；都没有则跳过 WMI fallback（procstart 是主路径）。
-  $dshRun = $env:DSH_RUN_EXE
-  if (-not $dshRun) { $dshRun = Join-Path $base 'dsh-run.exe' }
+  $dshRun = 'C:\Users\33848\.deepseekharness\window-guard\launcher\dsh-run.exe'
   $cjs = Join-Path $base 'dept-watch.cjs'
   $launched = $false; $pid2 = $null; $how = ''
   # Primary: direct CreateProcess (UseShellExecute=false -> no ShellExecute, no unsigned-exe popup),

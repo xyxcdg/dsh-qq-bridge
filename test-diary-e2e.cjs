@@ -35,14 +35,14 @@ const ok = (name, cond, extra) => {
   st.thoughts = [{ at: now - 900, kind: 'worry', text: '那位老朋友好些天没来了', spoken: false }];
   st.attention = { focus: '早点睡', at: now - 800 };
   st.relations = {
-    'private:10002': { msgs: 333, lastAt: now - 700, closeness: 90, impression: '对我挺好' },
+    'private:3384853894': { msgs: 333, lastAt: now - 700, closeness: 90, impression: '对我挺好' },
   };
   const state = {
     self: st,
-    masterQQ: '10002',
+    masterQQ: '3384853894',
     body: { cold: 40, sick: 45, curious: 60 },
     presence: { doing: '在屋里走来走去' },
-    moods: { 'private:10002': { mood: 'sulky' } },
+    moods: { 'private:3384853894': { mood: 'sulky' } },
   };
 
   // ① 素材里没有裸号码、有真实字段
@@ -70,7 +70,7 @@ const ok = (name, cond, extra) => {
   ok('桌面 txt 追加成功', txt.indexOf(line.slice(0, 12)) >= 0, txt.slice(0, 160));
 
   // ⑥ 下一轮自我注入里能看到她写的那句
-  const block = String(SELF.selfBlock(st, 'private:10002', now + 1000));
+  const block = String(SELF.selfBlock(st, 'private:3384853894', now + 1000));
   ok('自我注入能看到今天这篇', block.indexOf(line.slice(0, 10)) >= 0, block.slice(-320));
 
   // ⑦ 当天不会写第二篇

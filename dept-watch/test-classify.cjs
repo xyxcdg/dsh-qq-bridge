@@ -5,7 +5,7 @@
 //   每个"丢/推"分支都要有正反两条，证明"该推的推、该丢的丢"，而不是"没报错"。
 const { classify, shortName } = require('./classify.cjs');
 
-const SELF = '100000001';
+const SELF = '2659580483';
 let pass = 0, fail = 0;
 function eq(name, got, want) {
   const ok = got === want;
@@ -13,14 +13,14 @@ function eq(name, got, want) {
 }
 
 // 真实样本形状（录自 activity/raw 的真实行）
-const S = (o) => Object.assign({ t: '2026-11-04T12:42:20.067Z', group: '100000002', user: '100000000', name: 'A0000示例00000000000', role: 'owner', msgId: '238951589', text: '', segs: [] }, o);
+const S = (o) => Object.assign({ t: '2026-11-04T12:42:20.067Z', group: '1129208356', user: '3384853894', name: 'A2521谢衍鑫15970807424', role: 'owner', msgId: '238951589', text: '', segs: [] }, o);
 
 // ---- 该推（key） ----
 eq('部长安排-汇报', classify(S({ text: '注意下星期部门汇报' }), SELF).tier, 'key');
 eq('@全体+交表', classify(S({ text: '明天交表', segs: [{ type: 'at', qq: 'all' }, { type: 'text', text: ' 明天交表' }] }), SELF).tier, 'key');
 eq('文件上传', classify(S({ text: '', segs: [{ type: 'file', file: 'x.docx' }] }), SELF).tier, 'key');
 eq('入群通知', classify(S({ text: 'A2621张三加入了群聊', segs: [] }), SELF).tier, 'key');
-eq('献血名单', classify(S({ text: '献血已有两位部员，张三和李四' }), SELF).tier, 'key');
+eq('献血名单', classify(S({ text: '献血已有两位部员，刘子恒和谢衍鑫' }), SELF).tier, 'key');
 eq('截止时间', classify(S({ text: '报名截止时间是周五晚上' }), SELF).tier, 'key');
 eq('开会', classify(S({ text: '明晚七点在学院楼开会' }), SELF).tier, 'key');
 
@@ -45,7 +45,7 @@ eq('null', classify(null, SELF).tier, 'drop');
 eq('空对象', classify({}, SELF).tier, 'chat');
 
 // ---- 名字归一 ----
-eq('名字归一', shortName('A0000示例00000000000'), 'A0000示例');
+eq('名字归一', shortName('A2521谢衍鑫15970807424'), 'A2521谢衍鑫');
 const longName = '很长很长很长很长的昵称啊啊啊啊啊啊';   // >14 字
 eq('名字兜底截断<=14', shortName(longName).length <= 14, true);
 eq('名字兜底不截断短名', shortName('小谢'), '小谢');

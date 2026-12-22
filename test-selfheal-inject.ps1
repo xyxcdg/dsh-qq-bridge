@@ -27,7 +27,7 @@ try {
   if (Test-Path $launchStamp) { Rename-Item $launchStamp "$launchStamp.bak-inject" -Force; $movedLaunch = $true }
 
   @'
-console.log(JSON.stringify({ok:true,online:true,good:false,halfLogin:true,userId:'10001',nickname:'',status:{online:true,good:true,stat:{}}}));
+console.log(JSON.stringify({ok:true,online:true,good:false,halfLogin:true,userId:'2659580483',nickname:'',status:{online:true,good:true,stat:{}}}));
 '@ | Set-Content $probe -Encoding utf8
 
   & (Join-Path $root 'qq-selfheal.ps1') -DryRun
@@ -50,7 +50,7 @@ finally {
 $pidAfter = (Get-NetTCPConnection -LocalPort 3001 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1).OwningProcess
 Check 'napcat untouched (same pid on 3001)' ($pidBefore -eq $pidAfter) "before=$pidBefore after=$pidAfter"
 
-$node = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages\OpenJS.NodeJS.LTS_Microsoft.Winget.Source_8wekyb3d8bbwe\node-v24.19.0-win-x64\node.exe'
+$node = 'C:\Users\33848\AppData\Local\Microsoft\WinGet\Packages\OpenJS.NodeJS.LTS_Microsoft.Winget.Source_8wekyb3d8bbwe\node-v24.19.0-win-x64\node.exe'
 $real = (& $node $probe 2>$null | ConvertFrom-Json)
 Check 'real probe restored and healthy' ($real.ok -and $real.online -and (-not $real.halfLogin) -and $real.nickname) ($real | ConvertTo-Json -Compress)
 

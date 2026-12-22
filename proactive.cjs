@@ -52,6 +52,20 @@ function proactiveGate(o) {
   const maxPerDay = Number.isFinite(Number(P.maxPerDay)) ? Number(P.maxPerDay) : 2;
   if (count >= maxPerDay) return { allow: false, reason: 'daily-cap', count };
 
+  // 【2026-12-22 自主优化】旧逻辑只看「他多久没说话」：他不回时 silence 一直变大，
+  // 于是每 15 分钟评估一次就可能连发（实测 45 分钟内发掉 4 次）。这里再加一道
+  // 「距上一次主动至少隔 minGapMs」，让主动搭话有呼吸，不是定时播报。
+  const lastProactiveAt = Number(pr.lastAt || 0);
+  const minGap = Number.isFinite(Number(P.minGapMs)) ? Number(P.minGapMs) : 0;
+  if (lastProactiveAt && now - lastProactiveAt < minGap) {
+    return { allow: false, reason: 'cooldown', count, sinceLastProactiveMs: now - lastProactiveAt };
+  }
+  // 给晚上留一次：18 点前最多用掉 maxPerDay-1 次。否则她会在白天把额度发完，
+  // 晚上老爹最有空的时候反而一声不吭（2026-12-22 日志就是 6 次全在 16:11 前）。
+  if (P.reserveEvening !== false && hour < 18 && count >= Math.max(1, maxPerDay - 1)) {
+    return { allow: false, reason: 'evening-reserve', count };
+  }
+
   const lastUserAt = Number((state.lastUserAt || {})['private:' + String(cfg.masterQQ || '')] || 0);
   const silenceMs = lastUserAt ? (now - lastUserAt) : 0;
   // 从没说过话（没有记录）不算"安静很久"，否则一上线就会主动找人说第一句。

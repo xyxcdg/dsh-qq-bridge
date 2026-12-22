@@ -19,13 +19,13 @@ const DIR = path.join(SRC, 'tmp', 'addressing-test');
 const PORT = 3999;
 
 const CASES = [
-  { label: 'master-private', user_id: 10002, group_id: null, want: '老爹' },
+  { label: 'master-private', user_id: 3384853894, group_id: null, want: '老爹' },
   { label: 'female-private', user_id: 2889328590, group_id: null, want: '姐姐' },
   { label: 'male-group', user_id: 10001, group_id: 1129208356, want: '哥哥' },
   { label: 'unknown-sex-group', user_id: 10002, group_id: 1129208356, want: '同学' },
 ];
-const SEX_STRANGER = { '2889328590': 'female', '10002': 'male' };
-const SEX_GROUP = { '10001': 'male', '10002': 'unknown', '10002': 'male' };
+const SEX_STRANGER = { '2889328590': 'female', '3384853894': 'male' };
+const SEX_GROUP = { '10001': 'male', '10002': 'unknown', '3384853894': 'male' };
 
 function setup() {
   fs.mkdirSync(path.join(DIR, 'sessions'), { recursive: true });
@@ -80,7 +80,7 @@ function run() {
         const c = CASES[i++];
         const evt = {
           post_type: 'message', message_type: c.group_id ? 'group' : 'private',
-          self_id: 10001, user_id: c.user_id, message_id: 'test-' + Date.now() + '-' + i,
+          self_id: 2659580483, user_id: c.user_id, message_id: 'test-' + Date.now() + '-' + i,
           raw_message: '大肥鱼 测试称呼', message: [{ type: 'text', data: { text: '大肥鱼 测试称呼' } }],
           sender: { user_id: c.user_id, nickname: 'tester' },
         };

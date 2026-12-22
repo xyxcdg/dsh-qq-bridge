@@ -1,5 +1,5 @@
 $ErrorActionPreference = "Stop"
-$dw = $PSScriptRoot
+$dw = "C:\Users\33848\.deepseekharness\qq-bridge\dept-watch"
 $vbs = Join-Path $dw "dept-watch-watch.vbs"
 $action = New-ScheduledTaskAction -Execute "wscript.exe" -Argument ('"' + $vbs + '"')
 $t1 = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME

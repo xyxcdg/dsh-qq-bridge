@@ -16,7 +16,7 @@ const SRC = __dirname;
 const DIR = path.join(SRC, 'tmp', 'recycle-age-test');
 const PORT = 3996;
 const GROUP = '1129208356';
-const MASTER = '10002';
+const MASTER = '3384853894';
 const NOW = Date.now();
 const H = 3600000;
 
@@ -77,7 +77,7 @@ function run(msgs) {
         const m = msgs[i++];
         const evt = {
           post_type: 'message', message_type: m.group ? 'group' : 'private',
-          self_id: 10001, user_id: m.user, message_id: 't-' + i,
+          self_id: 2659580483, user_id: m.user, message_id: 't-' + i,
           raw_message: m.text, message: [{ type: 'text', data: { text: m.text } }],
           sender: { user_id: m.user, nickname: 'tester' },
         };

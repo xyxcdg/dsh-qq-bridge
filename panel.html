@@ -1,313 +1,127 @@
 <!doctype html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8">
+<html lang="zh-CN"><head><meta charset="utf-8"><title>大肥鱼 · 控制台</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>大肥鱼 · 控制台</title>
 <style>
-:root{
-  --bg:#f5f7fb; --card:#ffffff; --text:#1a2332; --muted:#66758a; --border:#dfe6ef;
-  --accent:#2563eb; --ok:#15803d; --warn:#b45309; --bad:#dc2626; --soft:#f8fafc;
-  --mono:ui-monospace,Consolas,"Cascadia Mono",monospace;
-}
-@media (prefers-color-scheme: dark){
-  :root{ --bg:#0f141c; --card:#161d28; --text:#e6edf5; --muted:#94a3b8; --border:#2a3442;
-    --accent:#60a5fa; --ok:#4ade80; --warn:#fbbf24; --bad:#f87171; --soft:#101720; }
-}
-*{box-sizing:border-box}
-html,body{margin:0}
-body{background:radial-gradient(1000px 320px at 88% -8%,color-mix(in srgb,var(--accent) 9%,transparent),transparent 68%),var(--bg);color:var(--text);font:13px/1.55 "Segoe UI","Microsoft YaHei",system-ui,sans-serif}
-.wrap{max-width:1280px;margin:0 auto;padding:22px 26px 48px}
-header.top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
-h1{font-size:22px;font-weight:750;margin:0;line-height:1.2;letter-spacing:.01em}
-.sub{color:var(--muted);font-size:12px}
-.title-block{display:flex;flex-direction:column;gap:2px}
-.badge{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:600;white-space:nowrap;border:1px solid transparent}
-.badge.ok{color:var(--ok);background:color-mix(in srgb,var(--ok) 13%,transparent);border-color:color-mix(in srgb,var(--ok) 32%,transparent)}
-.badge.warn{color:var(--warn);background:color-mix(in srgb,var(--warn) 13%,transparent);border-color:color-mix(in srgb,var(--warn) 32%,transparent)}
-.badge.bad{color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,transparent);border-color:color-mix(in srgb,var(--bad) 32%,transparent)}
-.actions{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
-button{appearance:none;border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:9px;padding:6px 12px;font:inherit;font-size:12.5px;cursor:pointer;line-height:1.4}
-button:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--border))}
-button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
-.tabs{display:flex;gap:2px;margin-bottom:16px;overflow-x:auto;border-bottom:1px solid var(--border)}
-.tab{appearance:none;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;border-radius:0;background:transparent;color:var(--muted);padding:8px 13px;font-size:13px;white-space:nowrap;cursor:pointer}
-.tab.active{color:var(--accent);border-bottom-color:var(--accent);font-weight:650}
-.note{margin-bottom:12px;padding:8px 12px;border-radius:9px;font-size:12px;color:var(--text);background:color-mix(in srgb,var(--accent) 9%,transparent);border:1px solid var(--border)}
-.note.err{color:var(--bad);background:color-mix(in srgb,var(--bad) 10%,transparent);border-color:color-mix(in srgb,var(--bad) 28%,transparent)}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin-bottom:12px;align-items:start}
-.card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px 16px;min-width:0;box-shadow:0 1px 2px rgba(15,23,42,.04),0 6px 18px rgba(15,23,42,.04);margin-bottom:12px}
-.grid .card{margin-bottom:0}
-.card-head{display:flex;align-items:center;gap:8px;margin-bottom:10px}
-.card-title{font-size:13px;font-weight:650}
-.extra{margin-left:auto;color:var(--muted);font-size:12px}
-.dot{display:inline-block;width:7px;height:7px;border-radius:50%;flex:none}
-.dot.ok{background:var(--ok)}.dot.warn{background:var(--warn)}.dot.bad{background:var(--bad)}
-.kv-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:6px 0;border-bottom:1px solid color-mix(in srgb,var(--border) 55%,transparent)}
-.kv-row:last-child{border-bottom:0}
-.kv-row .k{color:var(--muted);white-space:nowrap;font-size:12.5px}
-.kv-row .v{text-align:right;overflow-wrap:anywhere;min-width:0;font-weight:500}
-.ok-t{color:var(--ok)}.warn-t{color:var(--warn)}.bad-t{color:var(--bad)}
-.muted{color:var(--muted);font-size:12px}
-ul{margin:4px 0 0;padding-left:18px}li{overflow-wrap:anywhere}
-pre{margin:6px 0 0;padding:10px 12px;background:var(--soft);border:1px solid var(--border);border-radius:10px;max-height:230px;overflow:auto;font:11.5px/1.55 var(--mono);color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}
-pre.tall{max-height:580px}
-.section-title{font-size:12px;font-weight:650;color:var(--muted);letter-spacing:.03em;margin:14px 0 6px;padding-top:12px;border-top:1px solid color-mix(in srgb,var(--border) 55%,transparent)}
-.form-row{display:grid;grid-template-columns:170px 1fr;align-items:center;gap:12px;padding:4px 0}
-.in{width:100%;padding:7px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);font:inherit;font-size:13px}
-.info{display:flex;gap:12px;margin:4px 0;align-items:baseline}
-.info .k{color:var(--muted);width:158px;flex:none;font-size:12.5px}
-.info .v{color:var(--muted);font-size:12px;overflow-wrap:anywhere;line-height:1.7}
-.chips{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 2px}
-.chip{display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);cursor:pointer;font-size:12.5px}
-.chip input{accent-color:var(--accent);margin:0}
-.btn-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
-.search-row{display:flex;gap:8px;margin-top:4px}
-.search-row .in{flex:1}
-.rel-item{padding:7px 0;border-bottom:1px solid color-mix(in srgb,var(--border) 55%,transparent)}
-.rel-item:last-child{border-bottom:0}
-.rel-title{font-weight:600;font-size:12.5px}
-.rel-dims{color:var(--muted);font-size:11.5px;margin-top:1px}
-footer{margin-top:10px;padding-top:10px;border-top:1px solid var(--border);color:var(--muted);font-size:12px}
-@media(max-width:640px){.wrap{padding:16px 14px 40px}.form-row{grid-template-columns:1fr;gap:4px}.info{flex-direction:column;gap:0}.info .k{width:auto}}
-</style>
-</head>
-<body>
-<div id="app" class="wrap"><div class="sub" style="padding:24px">读取大肥鱼状态…</div></div>
+:root{--bg:#0f1216;--card:#171c22;--line:#242c35;--txt:#dbe3ea;--dim:#8b98a5;--ok:#4ade80;--warn:#fbbf24;--bad:#f87171;--acc:#60a5fa}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.6 "Segoe UI","Microsoft YaHei",sans-serif}
+header{padding:14px 20px;border-bottom:1px solid var(--line);display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+h1{font-size:16px;margin:0;font-weight:600}
+.pill{padding:3px 10px;border-radius:99px;background:#20262e;font-size:12px;color:var(--dim)}
+.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}
+main{padding:18px 20px;display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.card h2{margin:0 0 10px;font-size:13px;color:var(--dim);font-weight:600;letter-spacing:.4px}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:5px 4px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--dim);font-weight:500}
+pre{margin:0;white-space:pre-wrap;word-break:break-all;font-size:12px;color:#aab6c2;max-height:220px;overflow:auto}
+input,select{background:#0d1116;border:1px solid var(--line);color:var(--txt);border-radius:6px;padding:5px 8px;width:100%}
+input[type=checkbox]{width:auto}label{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:4px 0;font-size:13px}
+button{background:#1f2937;border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:7px 12px;cursor:pointer;font-size:13px}
+button:hover{background:#273344}button.primary{background:#1d4ed8;border-color:#1d4ed8}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;font-size:13px}
+.kv b{color:var(--dim);font-weight:500}
+.toast{position:fixed;right:18px;bottom:18px;background:#1f2937;border:1px solid var(--line);padding:10px 14px;border-radius:8px;opacity:0;transition:.25s}
+.toast.show{opacity:1}
+</style></head><body>
+<header><h1>大肥鱼 · 控制台</h1>
+<span class="pill" id="acct">账号 —</span><span class="pill" id="brg">桥接 —</span><span class="pill" id="napc">NapCat —</span>
+<span class="pill" id="age">心跳 —</span><span style="flex:1"></span><span class="pill" id="stamp"></span></header>
+<main>
+<section class="card"><h2>账号与会话</h2><div class="kv" id="kv"></div><table id="chan"><thead><tr><th>渠道</th><th>会话</th><th>累计 tokens</th></tr></thead><tbody></tbody></table>
+<div class="row"><button id="btnRestart">重启桥接</button><button id="btnHeal">跑一次自愈</button><button id="btnNotify">全渠道通知</button></div></section>
+<section class="card"><h2>身体七维</h2><div class="kv" id="bodykv"></div><div class="row" style="margin-top:8px"><span class="pill" id="bodyLinePill">—</span></div></section>
+<section class="card"><h2>关系七维</h2><table id="relTbl"><thead><tr><th>渠道</th><th>互惠</th><th>熟悉</th><th>信任</th><th>边界</th><th>在意</th><th>分量</th><th>依恋</th><th>距上次</th></tr></thead><tbody></tbody></table></section>
+<section class="card"><h2>成长 / 她自己</h2><div class="kv" id="growkv"></div><h2 style="margin-top:12px">当前最挂心的事</h2><pre id="activeGoal"></pre><h2 style="margin-top:12px">最近想开口的理由</h2><pre id="urgeReasons"></pre></section>
+<section class="card"><h2>抖音自动活动</h2><div class="kv" id="douyinkv"></div><div class="row"><button id="btnDouyinLogin">登录态检查</button><button id="btnDouyinBrowse">刷一条视频</button><button id="btnDouyinProfile">改简介</button></div></section>
+<section class="card"><h2>她 / 它此刻的状态</h2><div class="kv" id="selfkv"></div><h2 style="margin-top:12px">心里挂着的事</h2><pre id="thoughts"></pre><h2 style="margin-top:12px">出过的岔子</h2><pre id="habits"></pre></section>
+<section class="card"><h2>配置（改完需要重启桥接才生效）</h2><form id="cfg">
+<label>触发词 <input name="triggerWord" style="width:120px"></label>
+<label>回复去向 <select name="replyMode"><option value="channel">channel（回到发起的渠道）</option><option value="private">private（全部走私聊主人）</option></select></label>
+<label>会话换代阈值（inputTokens） <input name="maxInputTokens" type="number" step="10000" style="width:130px"></label>
+<label>群会话只保留（小时） <input name="maxAgeHours" type="number" min="1" max="720" style="width:100px"></label>
+<label>主动搭话 <input name="proactiveEnabled" type="checkbox"></label>
+<label>群搭话 <input name="groupChimeEnabled" type="checkbox"></label>
+<label>心情引擎 <input name="personaMoodEnabled" type="checkbox"></label>
+<label>语音 <input name="voiceEnabled" type="checkbox"></label>
+<label>称呼·老爹 <input name="addrMaster" style="width:100px"></label>
+<label>称呼·默认 <input name="addrDefault" style="width:100px"></label>
+<div class="row"><button id="btnSave">保存</button><button id="btnReload">重读</button></div>
+</form></section>
+<section class="card"><h2>日志</h2><pre id="logBridge" style="max-height:140px"></pre><h2 style="margin-top:12px">自愈日志</h2><pre id="logHeal" style="max-height:140px"></pre><h2 style="margin-top:12px">NapCat 日志</h2><pre id="logNc" style="max-height:140px"></pre></section>
+</main>
 <script>
-'use strict';
-const API='/api/';
-const state={data:null,cfg:null,tab:'overview',note:'',noteErr:false,searchOut:'',searchQuery:'',cfgDirty:false,loadError:''};
-const e=(v)=>String(v==null?'':v).replace(/[&<>"']/g,s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
-const ago=(m)=>{if(m==null)return '—';m=Number(m);if(!isFinite(m))return '—';if(m<=1)return '刚刚';if(m<60)return m+' 分钟前';if(m<1440)return Math.round(m/60)+' 小时前';return Math.round(m/1440)+' 天前';};
-const tok=(v)=>{const n=Number(v||0);if(!n)return '0';if(n>=1e6)return (n/1e6).toFixed(1)+'M';if(n>=1000)return Math.round(n/1000)+'k';return String(n);};
-const stripAnsi=(s)=>String(s==null?'':s).replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g,'');
-const dt=(ms)=>ms?new Date(Number(ms)).toLocaleString('zh-CN',{hour12:false}):'—';
-const list=(items,empty)=>Array.isArray(items)&&items.length?'<ul>'+items.map(x=>'<li>'+e(x)+'</li>').join('')+'</ul>':'<div class="muted">'+e(empty||'—')+'</div>';
-const row=(k,v,tone)=>'<div class="kv-row"><span class="k">'+e(k)+'</span><span class="v'+(tone?' '+tone:'')+'">'+v+'</span></div>';
-const card=(title,body,opts)=>{opts=opts||{};return '<section class="card">'+(title===false?'':'<div class="card-head">'+(opts.dot?'<span class="dot '+opts.dot+'"></span>':'')+'<div class="card-title">'+e(title)+'</div>'+(opts.extra?'<div class="extra">'+e(opts.extra)+'</div>':'')+'</div>')+body+'</section>';};
-const pre=(name,lines,tall)=>{lines=lines||[];return (name?'<div class="muted" style="margin-top:8px;font-size:12px">'+e(name)+' · '+lines.length+' 行</div>':'')+'<pre'+(tall?' class="tall"':'')+'>'+e(lines.length?lines.join('\n'):'（空）')+'</pre>';};
+const H={'Content-Type':'application/json','X-QQBot':'1'};
+async function j(url,opts){const r=await fetch(url.startsWith('/')?url:'/api/status',opts);if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}
+function fmt(x){if(x==null||x==='')return'—';return String(x)}
+async function load(){const s=await j('/api/status');
+document.getElementById("acct").textContent='账号 '+((s.account&&s.account.userId)||'—');document.getElementById("acct").className='pill '+(s.account&&s.account.online?'ok':'bad');
+document.getElementById("brg").textContent='桥接 '+(s.bridge&&s.bridge.pid?String(s.bridge.pid):'—');document.getElementById("brg").className='pill '+(s.bridge&&s.bridge.connected?'ok':'bad');
+document.getElementById("napc").textContent='NapCat '+(s.napcatPid||'—');document.getElementById("napc").className='pill '+(s.ports&&s.ports.onebot?'ok':'bad');
+document.getElementById("age").textContent='心跳 '+(s.bridge&&s.bridge.ageSec?Math.round(s.bridge.ageSec/60)+'m':'—');
+document.getElementById("age").className='pill '+(s.bridge&&s.bridge.ageSec!=null&&s.bridge.ageSec<90?'ok':'warn');
+document.getElementById("stamp").textContent=new Date(s.now).toLocaleString();
+const kv=document.getElementById("kv");kv.innerHTML="";
+[["会话锁",s.bridge.sessionLocked?"已启用":"关闭"],["渠道绑定",Object.keys(s.bridge.sessions||{}).length+" 个"],["任务计数",s.bridge.tasks],["NapCat pid",s.napcatPid||"—"]].forEach(([k,v])=>{const b=document.createElement("b");b.textContent=k;const d=document.createElement("span");d.textContent=v;kv.append(b,d)});
+const tb=document.querySelector("#chan tbody");tb.innerHTML="";
+const sess=s.bridge.sessions||{},use=s.bridge.usage||{};
+Object.keys(sess).forEach(k=>{const tr=document.createElement("tr");tr.innerHTML="<td>"+k+"</td><td style=\"font-size:11px;color:#8b98a5\">"+sess[k]+"</td><td>"+(use[k]||0)+"</td>";tb.append(tr)});
 
-const MOOD={calm:'平静',happy:'开心',grumpy:'炸毛',sad:'低落',shy:'害羞',sleepy:'困',excited:'兴奋',bored:'无聊'};
-const ENG={auto:'auto（chattts → edge → sapi）',chattts:'ChatTTS（本地 8571）',edge:'edge-tts（晓伊，需联网）',sapi:'Windows SAPI（瑶瑶，离线）',gptsovits:'GPT-SoVITS（谷风天音声线，9880）'};
+const bk=document.getElementById("bodykv");bk.innerHTML="";
+const B=s.body||{};
+[["困",B.sleepy],["饿",B.hungry],["冷",B.cold],["热",B.hot],["病",B.sick],["压力",B.pressure],["好奇",B.curious]].forEach(([k,v])=>{const b=document.createElement("b");b.textContent=k;const d=document.createElement("span");d.textContent=fmt(v);bk.append(b,d)});
+document.getElementById("bodyLinePill").textContent=(s.innerLife&&s.innerLife.bodyLine)||"状态还行";
 
-async function j(url,opts){const r=await fetch(url,opts);const p=await r.json().catch(()=>null);if(!r.ok)throw new Error((p&&p.message)||('HTTP '+r.status));return p||{};}
-async function refresh(force){
-  try{
-    const [s,c]=await Promise.all([j(API+'status'),j(API+'config')]);
-    state.data=s;state.loadError='';
-    if((force||!state.cfgDirty)&&c&&c.config){state.cfg=c.config;state.cfgDirty=false;}
-  }catch(err){state.loadError=String((err&&err.message)||err);}
-  render();
+const rt=document.querySelector("#relTbl tbody");rt.innerHTML="";
+const rs=(s.innerLife&&s.innerLife.relationSummary)||{};
+Object.keys(rs).forEach(k=>{const r=rs[k];const tr=document.createElement("tr");tr.innerHTML="<td>"+k+"</td><td>"+fmt(r.dims.reciprocity)+"</td><td>"+fmt(r.dims.familiarity)+"</td><td>"+fmt(r.dims.trust)+"</td><td>"+fmt(r.dims.boundary)+"</td><td>"+fmt(r.dims.caring)+"</td><td>"+fmt(r.dims.weight)+"</td><td>"+fmt(r.dims.attachment)+"</td><td>"+(r.daysSince!=null?r.daysSince+" 天":"—")+"</td>";rt.append(tr)});
+
+const gk=document.getElementById("growkv");gk.innerHTML="";
+const G=s.growth||{};
+[["累计回复",G.stats?G.stats.lines:"—"],["学过口癖",G.stats?G.stats.learned:"—"],["口癖数",(G.quirks&&G.quirks.length)||0],["活跃目标",(G.goals&&G.goals.filter(x=>x&&!x.doneAt&&!x.expiredAt).length)||0]].forEach(([k,v])=>{const b=document.createElement("b");b.textContent=k;const d=document.createElement("span");d.textContent=fmt(v);gk.append(b,d)});
+document.getElementById("activeGoal").textContent=(s.innerLife&&s.innerLife.activeGoal&&s.innerLife.activeGoal.text)?s.innerLife.activeGoal.text:"（没有）";
+document.getElementById("urgeReasons").textContent=(s.innerLife&&s.innerLife.urge&&s.innerLife.urge.dmReasons&&s.innerLife.urge.dmReasons.length)?s.innerLife.urge.dmReasons.join("\n"):"（没有）";
+
+const dk=document.getElementById("douyinkv");dk.innerHTML="";
+const D=s.douyin||{};
+[["分享链接缓存",D.cacheSize||0],["CDP 端口",D.cdpPort||"—"],["已刷视频",D.totalVideosScrolled||0],["已回复评论",D.totalCommentsReplied||0],["已发布作品",D.totalWorksPublished||0]].forEach(([k,v])=>{const b=document.createElement("b");b.textContent=k;const d=document.createElement("span");d.textContent=fmt(v);dk.append(b,d)});
+
+const sk=document.getElementById("selfkv");sk.innerHTML="";
+const S=s.self||{};
+[["第几天",S.day],["回过话",S.turns],["疲惫",S.fatigue],["心情",S.mood],["在意",S.attention]].forEach(([k,v])=>{const b=document.createElement("b");b.textContent=k;const d=document.createElement("span");d.textContent=fmt(v);sk.append(b,d)});
+document.getElementById("thoughts").textContent=(S.thoughts&&S.thoughts.length)?S.thoughts.map(t=>t.text).join("\n"):"（没有）";
+document.getElementById("habits").textContent=(S.habits&&S.habits.length)?S.habits.join("\n"):"（没有）";
+document.getElementById("logBridge").textContent=(s.logs.bridge||[]).join("\n");
+document.getElementById("logHeal").textContent=(s.logs.selfheal||[]).join("\n");
+document.getElementById("logNc").textContent=(s.logs.napcat||[]).join("\n");
 }
-async function doAct(action,extra){
-  state.note='';state.noteErr=false;
-  try{
-    const r=await j(API+'action',{method:'POST',headers:{'content-type':'application/json','x-qqbot':'1'},body:JSON.stringify(Object.assign({action:action},extra||{}))});
-    const ok=!r||r.ok!==false;state.note=(ok?'':'失败：')+(r.message||(ok?'已下发':'操作失败'));state.noteErr=!ok;
-  }catch(err){state.note='失败：'+String((err&&err.message)||err);state.noteErr=true;}
-  await refresh(false);
+async function loadCfg(){
+  const c=await j("/api/config");const f=document.getElementById("cfg");
+  f.triggerWord.value=c.triggerWord||"";f.replyMode.value=c.replyMode||"channel";
+  f.maxInputTokens.value=c.maxInputTokens||250000;f.maxAgeHours.value=c.maxAgeHours||24;
+  f.proactiveEnabled.checked=!!c.proactiveEnabled;f.groupChimeEnabled.checked=!!c.groupChimeEnabled;
+  f.personaMoodEnabled.checked=!!c.personaMoodEnabled;f.voiceEnabled.checked=!!c.voiceEnabled;
+  f.addrMaster.value=c.addrMaster||"";f.addrDefault.value=c.addrDefault||"";
 }
-function patchCfg(key,value,isNum){if(!state.cfg)return;state.cfg[key]=isNum?Number(value):value;state.cfgDirty=true;}
 async function saveCfg(){
-  try{
-    const r=await j(API+'config',{method:'POST',headers:{'content-type':'application/json','x-qqbot':'1'},body:JSON.stringify(state.cfg)});
-    const ok=!r||r.ok!==false;state.note=(ok?'':'失败：')+(r.message||(ok?'已保存':'保存失败'));state.noteErr=!ok;state.cfgDirty=false;
-  }catch(err){state.note='失败：'+String((err&&err.message)||err);state.noteErr=true;}
-  await refresh(true);
+  const f=document.getElementById("cfg");
+  const body={triggerWord:f.triggerWord.value,replyMode:f.replyMode.value,maxInputTokens:Number(f.maxInputTokens.value),maxAgeHours:Number(f.maxAgeHours.value),
+    proactiveEnabled:f.proactiveEnabled.checked,groupChimeEnabled:f.groupChimeEnabled.checked,
+    personaMoodEnabled:f.personaMoodEnabled.checked,voiceEnabled:f.voiceEnabled.checked,
+    addrMaster:f.addrMaster.value,addrDefault:f.addrDefault.value};
+  const r=await j("/api/config",{method:"POST",headers:Object.assign({"Content-Type":"application/json"},H),body:JSON.stringify(body)});
+  toast(r.message||"已保存");
 }
-function setTab(t){state.tab=t;render();}
-async function doSearch(){
-  const q=String(state.searchQuery||'').trim();if(!q){state.note='先在输入框里写个查询词（比如「九江天气」）';state.noteErr=false;render();return;}
-  state.note='';state.searchOut='';
-  try{
-    const r=await j(API+'action',{method:'POST',headers:{'content-type':'application/json','x-qqbot':'1'},body:JSON.stringify({action:'search-now',query:q,maxItems:(state.cfg&&state.cfg.searchMaxItems)||4})});
-    const ok=!r||r.ok!==false;state.note=(ok?'':'失败：')+(r.message||(ok?'搜完了':'搜索失败'));state.noteErr=!ok;
-    if(ok&&r.result&&Array.isArray(r.result.items))state.searchOut=r.result.items.map((it,i)=>(i+1)+'. '+(it.title||'')+(it.site?'（'+it.site+'）':'')+(it.snippet?'\n   '+it.snippet:'')).join('\n')||'（没有结果）';
-  }catch(err){state.note='失败：'+String((err&&err.message)||err);state.noteErr=true;}
-  render();
+async function act(a){
+  try{const r=await j("/api/action",{method:"POST",headers:Object.assign({"Content-Type":"application/json"},H),body:JSON.stringify({action:a})});toast(r.message||"已执行")}catch(e){toast("失败: "+e.message)}
 }
-window.doAct=doAct;window.patchCfg=patchCfg;window.saveCfg=saveCfg;window.setTab=setTab;window.doSearch=doSearch;window.onSearchInput=function(v){state.searchQuery=v;};
-
-function renderOverview(d){
-  const a=d.account||{},b=d.bridge||{},s=d.self||{},p=d.ports||{};
-  const online=a.state==='online';
-  const acctText=online?(a.nickname?a.nickname+' · ':'')+(a.userId||'')+(a.halfLogin?'（半登录：收不到消息）':''):(a.state==='offline'?'离线'+(a.error?'（'+a.error+'）':''):'未知');
-  const mood=(MOOD[s.mood]||s.mood||'平静')+(s.moodCause?'（'+s.moodCause+'）':'');
-  let grid='<div class="grid">';
-  grid+=card('账号',row('状态',e(acctText),online?'ok-t':'bad-t')+row('OneBot 端口 3001',p.onebot?'<span class="ok-t">监听中</span>':'<span class="bad-t">未监听</span>')+row('NapCat WebUI 6099',p.webui?'<span class="ok-t">监听中</span>':'<span class="bad-t">未监听</span>'),{dot:online?'ok':'bad',extra:a.ageSec!=null?a.ageSec+'s 前探测':''});
-  grid+=card('桥接',row('进程',e(b.pid||'—'))+row('心跳',b.heartbeatAgeSec!=null?e(b.heartbeatAgeSec+'s 前'):'无心跳文件',(b.heartbeatAgeSec!=null&&b.heartbeatAgeSec<90)?'ok-t':'warn-t')+row('连接',b.connected?'<span class="ok-t">已连接</span>':'<span class="bad-t">未连接</span>')+row('累计任务',e(String(b.tasks||0))),{dot:b.connected?'ok':'bad',extra:b.alive?'进程活着':'进程不在'});
-  grid+=card('自我状态',row('第几天','第 '+e(s.day||1)+' 天')+row('回过话',e((s.turns||0)+' 次'))+row('疲惫',e((s.fatigue||0)+'/100'),(s.fatigue||0)>55?'warn-t':'')+row('状态',s.sleeping?'<span class="warn-t">睡着了（久没人理，在休息）</span>':'<span class="ok-t">醒着</span>')+row('上次理人',e(ago(s.lastSeenMinutesAgo)))+row('心情',e(mood))+row('此刻在意',e(s.attention||'—')));
-  grid+='</div>';
-  return grid+renderConfig();
-}
-
-function renderConfig(){
-  const c=state.cfg;
-  if(!c)return card('配置','<div class="muted">读取配置中…</div>',{extra:'改动保存后点「重启桥接」生效'});
-  const txt=(key,ph)=>'<input class="in" value="'+e(c[key]||'')+'"'+(ph?' placeholder="'+e(ph)+'"':'')+' onchange="patchCfg(\''+key+'\',this.value)">';
-  const num=(key,min,max)=>'<input class="in" type="number"'+(min!=null?' min="'+min+'"':'')+(max!=null?' max="'+max+'"':'')+' value="'+e(c[key])+'" onchange="patchCfg(\''+key+'\',this.value,true)">';
-  const sel=(key,opts)=>'<select class="in" onchange="patchCfg(\''+key+'\',this.value)">'+opts.map(o=>'<option value="'+e(o[0])+'"'+(c[key]===o[0]?' selected':'')+'>'+e(o[1])+'</option>').join('')+'</select>';
-  const chip=(key,label)=>'<label class="chip"><input type="checkbox" data-k="'+key+'"'+(c[key]?' checked':'')+' onchange="patchCfg(\''+key+'\',this.checked)"><span>'+e(label)+'</span></label>';
-  const fr=(label,html)=>'<div class="form-row"><span class="k">'+e(label)+'</span>'+html+'</div>';
-  let h='<div class="section-title">基础</div>';
-  h+=fr('触发词',txt('triggerWord'))+fr('回复去向',sel('replyMode',[['channel','回到发起渠道'],['private','全部走私聊']]))+fr('对老爹的称呼',txt('addrMaster'))+fr('对陌生人的称呼',txt('addrDefault'));
-  h+='<div class="info"><span class="k">触发词规则</span><span class="v">'+((c.privateRequireTrigger||c.privateTriggerForOthers)?'私聊需要触发词（这会让好友以为它不理人，建议关掉）':'私聊直接说话即可；群里仍要「'+e(c.triggerWord||'大肥鱼')+'」')+'</span></div>';
-  const pu=c.allowedPrivateUsers||[],ag=c.allowedGroups||[];
-  h+='<div class="info"><span class="k">白名单</span><span class="v">私聊 '+pu.length+' 人 ｜ 群 '+ag.length+' 个'+(pu.length?'（'+pu.map(e).join('、')+'）':'')+(ag.length?' 群：'+ag.map(e).join('、'):'')+'</span></div>';
-  h+='<div class="section-title">会话换代</div>';
-  h+=fr('会话换代阈值',num('maxInputTokens'))+fr('群会话只保留（小时）',num('maxAgeHours'))+fr('按时间换代的范围',sel('ageScope',[['group','只群会话（私聊保留长期记忆）'],['all','全部渠道']]));
-  h+='<div class="section-title">能力开关</div><div class="muted">勾选状态就是当前配置；学习 / 闲时上网 / 群搭话目前按精简方案关闭。</div><div class="chips">';
-  [['proactiveEnabled','主动搭话'],['groupChimeEnabled','群搭话'],['personaMoodEnabled','心情系统'],['voiceEnabled','语音'],['learningEnabled','自己学习'],['browseEnabled','闲时上网'],['localChatEnabled','本地闲聊分流'],['searchEnabled','联网搜索'],['voicePrivateOnly','语音只发私聊']].forEach(p=>h+=chip(p[0],p[1]));
-  h+='</div><div class="section-title">说话方式</div><div class="muted">只给答案、不预告：回执与进度播报默认关闭，点选即可改。</div><div class="chips">';
-  [['ackEnabled','「收到」回执'],['progressEnabled','进度播报'],['recycleNotify','换代时通知']].forEach(p=>h+=chip(p[0],p[1]));
-  h+='</div><div class="section-title">节奏与参数</div>';
-  h+=fr('内在时钟（分钟）',num('selfTickMinutes',5,240))+fr('学习：每几个时钟',num('learningEveryTicks',1,96));
-  h+=fr('学习时段（0-23 / 24）','<div style="display:flex;gap:8px">'+num('learningFromHour',0,23)+num('learningToHour',0,24)+'</div>');
-  h+=fr('上网：每几个时钟',num('browseEveryTicks',1,96));
-  h+=fr('上网时段（0-23 / 24）','<div style="display:flex;gap:8px">'+num('browseFromHour',0,23)+num('browseToHour',0,24)+'</div>');
-  h+=fr('本地闲聊模型',txt('localChatModel','qwen2.5:7b-instruct'))+fr('联网搜索条数',num('searchMaxItems',1,8));
-  h+=fr('语音引擎',sel('voiceEngine',[['auto','auto（chattts → edge → sapi）'],['gptsovits','GPT-SoVITS（谷风天音）'],['chattts','ChatTTS（本地）'],['edge','edge-tts（晓伊，需联网）'],['sapi','Windows SAPI（离线）']]));
-  h+='<div class="muted" style="margin-top:6px">一个时钟默认 20 分钟：学习 12 ≈ 4 小时一次，上网 3 ≈ 1 小时一次。</div>';
-  h+='<div style="display:flex;gap:10px;align-items:center;margin-top:14px;padding-top:12px;border-top:1px solid color-mix(in srgb,var(--border) 55%,transparent)"><button class="primary" onclick="saveCfg()">保存配置</button><span class="muted">写前自动备份 bridge.config.json</span></div>';
-  return card('配置',h,{extra:'改动保存后点「重启桥接」生效'});
-}
-
-function renderChat(d){
-  const b=d.bridge||{},ch=b.channels||[],recycle=d.recycle||{},cs=d.convSummaries||{},dg=d.digests||{};
-  let chBody=ch.length?ch.map(it=>row(it.channel,(it.bound?'<span class="ok-t">'+e(it.sessionId.length>16?it.sessionId.slice(0,9)+'…'+it.sessionId.slice(-4):it.sessionId)+'</span>':'<span class="warn-t">'+(it.recycledAt?'已换代，等下条消息新建':'还没聊过')+'</span>')+' · '+e(tok(it.tokens))+' tok')).join(''):'<div class="muted">还没有渠道绑定</div>';
-  let grid='<div class="grid">'+card('渠道会话',chBody,{extra:ch.length+' 个 · '+ch.filter(c=>c.bound).length+' 个有会话'});
-  let rb='';
-  rb+=row('最近一次换代',recycle.last?e(recycle.last.channel+' · '+(recycle.last.reason==='tokens'?'上下文满了':recycle.last.reason==='age'?'时间到了':(recycle.last.reason||'?'))+' · '+ago(recycle.last.minutesAgo)+' · 当时上下文 '+tok(recycle.last.ctxTokens)):'还没换过代');
-  if(recycle.last&&recycle.last.moveErr)rb+='<div class="bad-t" style="font-size:12px">旧会话没能移走：'+e(recycle.last.moveErr)+'</div>';
-  rb+=row('上次对话纪要',cs.last?e(cs.last.channel+' · '+ago(cs.last.minutesAgo)+' · '+cs.last.chunks+' 块 / '+cs.last.messages+' 条消息'):'还没跑过（下次换代后才会生成）');
-  if(cs.last&&cs.last.summary)rb+='<div class="muted" style="margin-top:4px;overflow-wrap:anywhere">'+e(String(cs.last.summary).replace(/\s+/g,' ').slice(0,160))+'</div>';
-  rb+='<div class="muted" style="margin-top:6px">群消息梳理：'+e((dg.count||0)+' 个群有要点'+(dg.includesToday?'（含今天 '+dg.today+'）':'（今天还没梳理）'))+'</div>';
-  rb+=list((dg.rows||[]).map(g=>'群 '+g.group+' · '+g.date+' · '+g.messages+' 条 · '+ago(g.hoursAgo==null?null:g.hoursAgo*60)),'还没有群梳理（22 点后自动跑，或按下面按钮）');
-  rb+='<div class="btn-row"><button onclick="doAct(\'conv-summary-now\')">给上次换代的会话补纪要</button><button onclick="doAct(\'digest-now\')">现在梳理群消息</button></div>';
-  grid+=card('换代与纪要',rb,{extra:(recycle.count||0)+' 次换代 · 纪要 '+(cs.count||0)+' 份'})+'</div>';
-  return grid;
-}
-
-function renderState(d){
-  const s=d.self||{},senses=d.senses||{},body=senses.body||{},ol=d.ollama||{},lc=d.localChat||{},ls=lc.search||{},clk=d.innerClock||{},voice=d.voice||{},learning=d.learning||{},browse=d.browse||{},mem=d.memory||{},auth=d.auth||{};
-  let g='<div class="grid">';
-  const bp=[];if(body.battery!=null)bp.push('电量 '+body.battery+'%');if(body.freeMB!=null&&body.totalMB)bp.push('内存 '+(body.freeMB/1024).toFixed(1)+'/'+(body.totalMB/1024).toFixed(1)+' GB');if(body.cpu!=null)bp.push('CPU '+Math.round(body.cpu)+'%');if(body.gpu)bp.push(String(body.gpu).replace('NVIDIA ','').replace(' GeForce',''));if(body.net!=null)bp.push(body.net?'网络通':'网络不通');if(body.fg)bp.push('前台「'+String(body.fg).slice(0,24)+'」');
-  let sb=row('身体',e(bp.join(' · ')||'还没量过'))+row('上一次看见',e(senses.sightAgeMin!=null?ago(senses.sightAgeMin):'还没看过'),senses.sightJunk?'warn-t':'');
-  if(senses.sight)sb+='<div class="muted" style="margin-top:2px;overflow-wrap:anywhere">'+e(senses.sight)+'</div>';
-  sb+=row('视觉模型',e((senses.visionModel||'—')+'（'+((ol.models||[]).some(m=>m.role==='vision')?'在线':'ollama 里没看到')+'）'));sb+=pre('我看见了（最近）',senses.sightLogTail||[]);
-  sb+='<div class="btn-row"><button onclick="doAct(\'look-now\')">看一次屏幕</button></div>';
-  g+=card('她的五官',sb,{dot:body.ok?'ok':'bad',extra:senses.bodyAgeMin!=null?'身体读数 '+ago(senses.bodyAgeMin):'还没量过身体'});
-
-  const models=(ol.models||[]).map(m=>m.name+'（'+(m.role==='vision'?'视觉':m.role==='reason'?'推理':'杂活')+(m.sizeMB?'，'+m.sizeMB+'MB':'')+'）').join(' · ');
-  let lb=row('ollama',ol.ok?'<span class="ok-t">在线（'+e(ol.base||'')+'）</span>':'<span class="bad-t">离线：'+e(ol.error||'未知')+'</span>')+row('模型',e(models||(ol.ok?'服务在线，但没有模型':'—')));
-  lb+=row('本地闲聊分流',lc.enabled?'开（'+e(lc.model||'?')+'）':'关（全部走云端）');
-  lb+=row('联网搜索',ls.enabled?'开（'+(ls.maxItems||4)+' 条，超时 '+(ls.timeoutMs||0)+'ms'+(ls.strict?'，搜不到回落大模型':'')+'）':'关');
-  lb+=pre('最近本地闲聊',lc.lastChat||[])+pre('最近联网搜索',lc.lastSearch||[]);
-  lb+='<div class="muted" style="margin-top:10px">试搜一次（服务端直接跑 search.cjs，不经过模型）</div><div class="search-row"><input id="searchBox" class="in" placeholder="九江天气 / 最近的发布会 / 某某是什么" value="'+e(state.searchQuery)+'" oninput="onSearchInput(this.value)"><button onclick="doSearch()">搜</button></div>';
-  if(state.searchOut)lb+='<pre>'+e(state.searchOut)+'</pre>';
-  g+=card('本地模型 / 联网搜索',lb,{dot:ol.ok?'ok':'bad',extra:ol.ok?((ol.models||[]).length+' 个模型在线'):'ollama 没响应'});
-
-  let cb=row('上一次想事',clk.sinceTickMinutes!=null?e(ago(clk.sinceTickMinutes)):'还没跑过',clk.staleTick?'warn-t':'');
-  if(clk.staleTick)cb+='<div class="warn-t" style="font-size:12px;margin-top:2px">超过 3 个周期没推进 —— 定时器可能没跑（看日志或重启桥接）</div>';
-  cb+=row('学习节奏',e((clk.learn&&clk.learn.enabled?'开':'关')+'，约每 '+(clk.learn&&clk.learn.everyMinutes)+' 分钟一次，只在 '+(clk.learn&&clk.learn.window)));
-  cb+=row('上网节奏',e((clk.browse&&clk.browse.enabled?'开':'关')+'，约每 '+(clk.browse&&clk.browse.everyMinutes)+' 分钟一次，只在 '+(clk.browse&&clk.browse.window)));
-  cb+=row('看屏幕',e('约每 '+(clk.lookEveryMinutes||'?')+' 分钟一次（醒来先看一眼）'));
-  g+=card('内在时钟',cb,{extra:'每 '+(clk.tickMinutes||'?')+' 分钟想一次事'});
-
-  let kb=row('学习',learning.enabled?'开着，每 '+learning.everyMinutes+' 分钟一次':'关着')+row('上次学过',learning.lastMinutesAgo!=null?e(learning.lastMinutesAgo+' 分钟前'):'还没跑过',learning.lastMinutesAgo==null?'warn-t':'')+row('上网',browse.enabled?'开着，每 '+browse.everyMinutes+' 分钟一次':'关着')+row('上次看到',browse.lastMinutesAgo!=null?e(browse.lastMinutesAgo+' 分钟前'):'还没看过');
-  if(browse.lastText)kb+='<div class="muted" style="margin-top:4px">'+e(browse.lastText)+'</div>';
-  kb+='<div class="muted" style="margin:8px 0 2px">她自己查来的：'+e(((mem.notes&&mem.notes.entries)||0)+' 条见闻 / '+((learning.articles||[]).length)+' 篇文章')+'</div>'+list(learning.articles||[],'还没有她自己写的文章');
-  kb+='<div class="muted" style="margin:8px 0 2px">生平：'+e(((mem.life&&mem.life.lines)||0)+' 行（只追加，不篡改）')+'</div>'+list((mem.life&&mem.life.tail)||[],'还没有生平记录');
-  kb+='<div class="btn-row"><button onclick="doAct(\'learn-now\')">让她学一次</button><button onclick="doAct(\'browse-now\')">上网看一眼</button><button onclick="doAct(\'journal-now\')">记一句日记</button></div>';
-  g+=card('她自己的本子（学 / 看）',kb,{extra:learning.enabled?'学习开着':'学习关着'});
-
-  let vb=row('发语音',voice.enabled?'<span class="ok-t">开</span>':'关')+row('引擎',e(ENG[voice.engine]||voice.engine||'—'))+row('附语音概率',e(Math.round((voice.replyChance||0)*100)+'%（主动搭话 '+Math.round((voice.proactiveChance||0)*100)+'%）'))+row('只在私聊发',voice.privateOnly?'是（群里不请自来地发语音太怪）':'否')+row('彩蛋语音',e((voice.eggRules||0)+' 条规则'+(voice.eggDailyCap?'，每天最多 '+voice.eggDailyCap+' 条':'')+(voice.eggGroupsEnabled?'，群里也发':'')))+row('听语音',voice.asrAvailable===false?'看不到 asr.cjs（听不了语音）':'能听（QQ 语音 → 百炼 qwen3-asr-flash）')+pre('最近语音',voice.lastVoice||[]);
-  g+=card('语音 / 听语音',vb,{extra:voice.enabled?(ENG[voice.engine]||voice.engine||'开'):'关着'});
-
-  let eb='<div class="muted" style="margin-bottom:2px">最近发生的事</div>'+list((s.events||[]).map(ev=>(ev.kind==='hurt'?'被凶了一句':'被夸了一句')+'「'+ev.text+'」'+(ev.minutesAgo!=null?'（'+ev.minutesAgo+' 分钟前）':'')),'暂时没有明显的情绪事件');
-  eb+='<div class="muted" style="margin:8px 0 2px">她给自己写的日记</div>'+list(s.diary||[],'还没有日记（每 20 分钟的内在时钟会写）');
-  eb+='<div class="muted" style="margin-top:6px">完整日记在桌面：'+e((d.diary&&d.diary.path)||'大肥鱼的日记.txt')+((d.diary&&d.diary.exists)?'':'（还没生成）')+'</div>';
-  g+=card('情绪余温 / 近况',eb);
-
-  let ab=row('她的私聊',auth.granted?'完全放权（可操作电脑、跑命令、玩游戏）':'受限（未放权）')+row('群','办公 + 闲聊')+row('私聊白名单',auth.privateUsers!=null?e(auth.privateUsers+' 人'):'—')+row('群白名单',auth.groups!=null?e(auth.groups+' 个'):'—')+row('私聊要触发词',auth.privateNeedsTrigger?'是（建议关掉）':'否（直接说话即可）')+'<div class="muted" style="margin-top:8px">总览文档：'+e(auth.docs||'docs/')+'</div>';
-  g+=card('权限 / 白名单 / 文档',ab);
-
-  let lbk='<div class="muted" style="margin-bottom:2px">喜欢（相处中自己长出来的，被夸就记一条）</div>'+list(s.likes||[],'还没有')+'<div class="muted" style="margin:10px 0 2px">讨厌（被凶就记一条）</div>'+list(s.dislikes||[],'还没有');
-  g+=card('她喜欢 / 讨厌的',lbk);
-
-  const rels=s.relations||{};
-  let rb='<div class="muted" style="margin-bottom:2px">关系（按渠道的亲近度与印象）</div>'+list(Object.keys(rels).map(k=>{const r=rels[k]||{};return k+'：亲近 '+(r.closeness==null?'?':r.closeness)+(r.impression?' · '+r.impression:'');}),'还没有渠道关系');
-  rb+='<div class="muted" style="margin:10px 0 2px">心事</div>'+list(s.thoughts||[],'暂时没有')+'<div class="muted" style="margin:10px 0 2px">岔子</div>'+list(s.habits||[],'暂时没有');
-  g+=card('关系 / 心事 / 岔子',rb);
-  return g+'</div>';
-}
-
-function renderSelf(d){
-  const b=d.body||{},il=d.innerLife||{},grow=d.growth||{},dy=d.douyin||{};
-  let g='<div class="grid">';
-  let bb='';const keys=[['sleepy','困'],['hungry','饿'],['cold','冷'],['hot','热'],['sick','病'],['pressure','压'],['curious','好奇']];
-  keys.forEach(p=>{const v=Number(b[p[0]]||0);bb+=row(p[1],e(String(v)),(p[0]==='sick'?v>0:v>60)?'warn-t':'');});
-  bb+='<div class="muted" style="margin-top:4px">'+e(il.bodyLine||'（身体状态还没开始跑）')+'</div>';
-  g+=card('身体七维',bb,{extra:b.lastTick?'上次 '+ago(Math.round((Date.now()-b.lastTick)/60000)):'还没量过'});
-  const rs=il.relationSummary||{},DIM=[['reciprocity','互惠'],['familiarity','熟悉'],['trust','信任'],['boundary','边界'],['caring','在意'],['weight','分量'],['attachment','依恋']];
-  let relBody='';const rk=Object.keys(rs);
-  if(rk.length){rk.forEach(k=>{const r=rs[k]||{},dims=r.dims||{};relBody+='<div class="rel-item"><div class="rel-title">'+e(k+' · 亲近 '+(r.closeness==null?'?':r.closeness)+(r.daysSince!=null?' · '+r.daysSince+' 天没说话':''))+'</div><div class="rel-dims">'+DIM.map(p=>p[1]+' '+e(dims[p[0]]==null?0:dims[p[0]])).join(' · ')+'</div>'+(r.impression?'<div class="muted" style="margin-top:2px">印象：'+e(r.impression)+'</div>':'')+'</div>';});}else relBody='<div class="muted">还没有渠道关系</div>';
-  g+=card('关系七维',relBody,{extra:rk.length+' 个渠道'});
-  const st=grow.stats||{};
-  let gb=row('累计回复',e(String(st.lines||0))+' 次')+row('学过',e(String(st.learned||0))+' 条')+row('口癖',e((grow.quirks||[]).map(q=>q.text+'('+q.n+')').join('、')||'—'))+row('最近一次目标',e((il.activeGoal&&il.activeGoal.text)||'（没有挂着的目标）'));
-  gb+='<div class="muted" style="margin-top:4px">现在最挂心的事</div>'+list((il.thoughts||[]).map(t=>t.text),'心里暂时空空的')+'<div class="muted" style="margin:8px 0 2px">想主动开口的理由</div>'+list((il.urge&&il.urge.dmReasons)||[],'现在没有特别想说的');
-  g+=card('成长 / 她自己',gb,{extra:((st.lines)||0)+' 行 · '+((grow.quirks||[]).length)+' 个口癖'});
-  let db=row('绑定账号',e(dy.masterConv||'—')+(dy.masterUid?'（'+dy.masterUid+'）':''))+row('绑定时间',e(dt(dy.boundAt)))+'<div class="muted" style="margin-top:6px">抖音自动运营状态不在本地数据层里，这里只显示绑定信息。</div>';
-  g+=card('抖音绑定',db);
-  return g+'</div>';
-}
-
-function renderMemory(d){
-  const b=(d.memory&&d.memory.brief)||{},a=d.activity||{},h=d.selfheal||{};
-  let g='<div class="grid">';
-  let bb=row('文件',b.exists?'在（'+(b.bullets||0)+' 条要点）':'没有 memory-brief.md')+'<div class="muted" style="margin-top:4px">每轮真的会注入给她的记忆（不注入它就成了没有过去的机器人）</div>'+list(b.head||[],'—');
-  g+=card('记忆摘要',bb,{extra:b.chars?b.chars+' 字符':'没有摘要文件'});
-  let ab=row('留档群',e((a.groups||[]).join('、')||'—'))+row('今天',a.exists?e(a.today+' 条，'+a.speakers+' 人在说话'):'今天还没有人说话')+row('最后一句',e(ago(a.lastMinutesAgo)));
-  if(a.lastText)ab+='<div class="muted" style="margin-top:4px">「'+e(a.lastText)+'」</div>';
-  ab+='<div class="muted" style="margin-top:6px">依据：'+e((a.dir||'—')+'\\raw\\'+(a.day||'')+'.jsonl')+'</div>';
-  g+=card('活动留档',ab,{extra:(a.today||0)+' 条 / 今天'});
-  let hb=row('上次重启 NapCat',e(dt(h.lastRestartAt)))+row('上次全渠道通知',e(dt(h.lastNotifyAt)))+row('看门狗重启',e(dt(h.napcatRestartAt)))+pre('selfheal.log',(h.tail||[]).slice(-8).map(stripAnsi));
-  g+=card('自愈',hb,{dot:(h.fails||0)>=2?'warn':'ok',extra:(h.fails||0)+' 次连败'+(h.cooldown?' · 冷却中':'')});
-  return g+'</div>';
-}
-
-function shell(){
-  const d=state.data;
-  if(!d)return '<div class="sub" style="padding:24px">'+(state.loadError?'读不到大肥鱼状态：'+e(state.loadError):'读取大肥鱼状态…')+'</div>';
-  const a=d.account||{},b=d.bridge||{},p=d.ports||{};
-  const online=a.state==='online';
-  const tone=(online&&p.onebot)?'ok':b.alive?'warn':'bad';
-  const label=(online&&p.onebot)?'在线 · NapCat':b.alive?'桥接在跑 · 账号未就绪':'离线';
-  const updated=new Date(Number(d.now)||Date.now()).toLocaleTimeString('zh-CN',{hour12:false});
-  let h='<header class="top"><div class="title-block"><h1>大肥鱼</h1><span class="sub">QQ 机器人控制台 · 每 5 秒自动刷新 · 更新于 '+e(updated)+'</span></div><span class="badge '+tone+'">● '+e(label)+'</span><div class="actions"><button onclick="refresh(true)">刷新</button><button onclick="doAct(\'restart-bridge\')">重启桥接</button><button onclick="doAct(\'run-selfheal\')">触发自愈</button><button onclick="doAct(\'notify-all\')">全渠道通知</button></div></header>';
-  const tabs=[['overview','总览'],['chat','对话'],['state','状态与关系'],['self','她自己'],['memory','记忆'],['logs','日志'],['live','实时流']];
-  h+='<div class="tabs">'+tabs.map(t=>'<button class="tab'+(state.tab===t[0]?' active':'')+'" onclick="setTab(\''+t[0]+'\')">'+t[1]+'</button>').join('')+'</div>';
-  if(state.note)h+='<div class="note'+(state.noteErr?' err':'')+'">'+e(state.note)+'</div>';
-  if(state.loadError)h+='<div class="note err">刷新失败：'+e(state.loadError)+'</div>';
-  if(state.tab==='overview')h+=renderOverview(d);
-  else if(state.tab==='chat')h+=renderChat(d);
-  else if(state.tab==='state')h+=renderState(d);
-  else if(state.tab==='self')h+=renderSelf(d);
-  else if(state.tab==='memory')h+=renderMemory(d);
-  else if(state.tab==='logs'){
-    const l=d.logs||{};
-    h+=card('日志',pre('bridge.log',l.bridge||[])+pre('selfheal.log',(l.selfheal||[]).map(stripAnsi))+pre('napcat-console.log',(l.napcat||[]).map(stripAnsi)),{extra:'各取最近尾部 · 旧在上新在下'});
-  }else if(state.tab==='live'){
-    const l=d.logs||{};const lines=(l.bridge||[]).map(stripAnsi).slice().reverse();
-    h+=card('实时流 · bridge.log',pre('',lines,true),{extra:'最新在上 · 最近 '+lines.length+' 行 · 每 5 秒刷新'});
-  }
-  return h+'<footer>抖音号：xyx242324 · 本体在 QQ（2659580483） · 仓库独立版面板（与 DSH 插件同源数据层）</footer>';
-}
-function render(){const root=document.getElementById('app');if(!root)return;root.innerHTML=shell();}
-
-refresh(true);
-setInterval(function(){if(!state.cfgDirty)refresh(false);},5000);
-</script>
-</body>
-</html>
+document.getElementById("btnSave").onclick=()=>saveCfg().catch(e=>toast("保存失败: "+e.message));
+document.getElementById("btnReload").onclick=()=>loadCfg().catch(e=>toast("读取失败: "+e.message));
+document.getElementById("btnRestart").onclick=()=>act("restart-bridge");
+document.getElementById("btnHeal").onclick=()=>act("run-selfheal");
+document.getElementById("btnNotify").onclick=()=>act("notify-all");
+document.getElementById("btnDouyinLogin").onclick=()=>act("douyin-login");
+document.getElementById("btnDouyinBrowse").onclick=()=>act("douyin-browse");
+document.getElementById("btnDouyinProfile").onclick=()=>act("douyin-profile");
+loadCfg().catch(()=>{});load().catch(e=>toast("加载失败: "+e.message));setInterval(()=>load().catch(()=>{}),5000);
+</script></body></html>

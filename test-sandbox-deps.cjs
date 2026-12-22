@@ -14,7 +14,9 @@ const fs = require('fs');
 const path = require('path');
 
 // 不是 require 进来、但运行时会被读的资源
-const EXTRA = ['see.ps1', 'persona.md'];
+// freedom.cjs 现在由插件内核按 manifest 动态装载（bridge.js 不再静态 require），
+// 沙箱必须显式带上，否则内核里 freedom 包装器找不到 ../../freedom.cjs。
+const EXTRA = ['see.ps1', 'persona.md', 'freedom.cjs'];
 
 function localDeps(srcDir) {
   const out = new Set(['bridge.js', ...EXTRA]);
@@ -110,6 +112,9 @@ function copyDeps(srcDir, dir) {
 const EXTRA_TREES = [
   // localchat.cjs 里是 require(path.join(__dirname,'..','tools','websearch','search.cjs'))
   { when: 'localchat.cjs', from: ['..', 'tools', 'websearch'], to: ['..', 'tools', 'websearch'] },
+  // 【2026-12-22 插件内核 v2】plugins/index.js 通过 manifest.json 动态装载全部能力插件；
+  // 这些模块不是静态 require，copyDeps 扫不到，必须整棵 plugins/ 一起进沙箱，否则 e2e 沙箱起不来。
+  { when: 'plugins/index.js', from: ['plugins'], to: ['plugins'] },
 ];
 
 function copyExtraTrees(srcDir, dir, copied) {

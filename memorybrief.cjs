@@ -25,7 +25,7 @@ const KEY_DIR = path.join(ROOT, 'projects');
 const RELEVANT = /(大肥鱼|鲸鱼|喵|撒娇|称呼|老爹|人设|性格|语气|关系|喜欢|讨厌|心情|习惯|口癖|说话|闺女|朋友)/;
 // 工程/排障类条目对闲聊没用，还会把上下文挤爆 —— 整条跳过。
 const ENGINE = /(工作流|清单|台账|脚本|端口|watchdog|快照|配置|部署|编译|迁移|注册表|计划任务|接口|协议|依赖|版本|commit|仓库|git|测试|台账)/i;
-const PRIVATE = /(密码|密钥|secret|token|api[_ -]?key|手机号|身份证|银行卡|凭据|13800138000|sk-)/i;
+const PRIVATE = /(密码|密钥|secret|token|api[_ -]?key|手机号|身份证|银行卡|凭据|15970807424|sk-)/i;
 
 let cache = { at: 0, text: '' };
 

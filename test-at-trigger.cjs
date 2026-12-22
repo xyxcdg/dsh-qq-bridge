@@ -17,8 +17,8 @@ const SRC = __dirname;
 const DIR = path.join(SRC, 'tmp', 'at-trigger');
 const PORT = 3997;
 const GROUP = 1129208356;
-const USER = 10002;
-const SELF = '10001';
+const USER = 3384853894;
+const SELF = '2659580483';
 
 function setup() {
   fs.rmSync(DIR, { recursive: true, force: true });

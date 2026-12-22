@@ -28,7 +28,7 @@ const HOUR = 3600000;
 
 // 各关系渠道对应的「缺省中性值」：不同渠道回中到不同基点，体现「每段关系不一样」。
 const REL_CHANNEL_NEUTRAL = {
-  'private:10002': { reciprocity: 60, familiarity: 55, trust: 70, boundary: 75, caring: 60, weight: 70, attachment: 75 },
+  'private:3384853894': { reciprocity: 60, familiarity: 55, trust: 70, boundary: 75, caring: 60, weight: 70, attachment: 75 },
   'default':            { reciprocity: 30, familiarity: 25, trust: 50, boundary: 62, caring: 40, weight: 32, attachment: 30 },
 };
 
@@ -168,7 +168,7 @@ function clamp01x(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 function tryUrgeDm(s, t) {
   try {
     const self = s.self || {};
-    const chKey = 'private:10002';
+    const chKey = 'private:3384853894';
     const closeness = (self.relations && self.relations[chKey] && self.relations[chKey].closeness) || 0;
     const ignored = (s.proactive && s.proactive.ignoredStreak) || 0;
     const active24 = Number(s.lastUserAt && s.lastUserAt[chKey]) && (t - Number(s.lastUserAt[chKey]) < 24 * HOUR) ? 1 : 0;

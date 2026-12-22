@@ -3,7 +3,7 @@
 //   1) 慢任务跑到 >preemptAfterMs 时来新消息 → 旧进程被杀，旧任务【并进】新消息一起回答一次（不再单独重跑/重复回答）。
 //   2) 冷却期内（默认 15s）再来一条追问 → 不打断正在跑的合并任务，排队；合并任务答完后它再单独答。
 //   3) 队列里已有完全相同的待答消息 → 跳到重复入队（只答一次）。
-// 用隔离目录 tmp/preempt-test + 假 DSH 跑真 bridge.js 源码，不碰配置/会话/日志。
+// 用隔离目录 tmp/preempt-test + 假 DSH 跑真 bridge.js 源码，不碰线上配置/会话/日志。
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -16,18 +16,18 @@ const PORT = 4023;
 function setup() {
   fs.mkdirSync(path.join(DIR, 'sessions'), { recursive: true });
   require('./test-sandbox-deps.cjs').copyDeps(SRC, DIR);
-  // bridge.js 会 require ./plugins/*（插件本身又 require 根下模块）；沙箱不整棵带上就会一启动 MODULE_NOT_FOUND。
+  // 【2026-12-22】bridge.js 现在会 require ./plugins/*（能力插件化后 copyDeps 只抓静态 require 的入口文件），
+  // 沙箱里不带整棵 plugins 就一启动 MODULE_NOT_FOUND；这里整棵拷进隔离目录（不碰线上）。
   for (const d of ['plugins', 'activity', 'tools']) {
     const from = path.join(SRC, d);
     if (fs.existsSync(from)) fs.cpSync(from, path.join(DIR, d), { recursive: true });
   }
+  // plugins/* 里是 `require('../../xxx.cjs')` 指向 qq-bridge 根下的本地模块；copyDeps 只从 bridge.js 静态扫描，扫不到这些，整批补拷。
   for (const f of fs.readdirSync(SRC)) {
     if (/\.(c?js)$/.test(f)) fs.copyFileSync(path.join(SRC, f), path.join(DIR, f));
   }
-  fs.copyFileSync(path.join(SRC, 'fixtures', 'stub-dsh-preempt.cjs'), path.join(DIR, 'stub-dsh.cjs'));
-  // 仓库里没有私有的 bridge.config.json（gitignore）；优先用本地真实配置，没有就用脱敏示例。
-  const cfgFile = fs.existsSync(path.join(SRC, 'bridge.config.json')) ? path.join(SRC, 'bridge.config.json') : path.join(SRC, 'bridge.config.example.json');
-  const cfg = JSON.parse(fs.readFileSync(cfgFile, 'utf8'));
+  fs.copyFileSync(path.join(SRC, 'tmp', 'stub-dsh-preempt.cjs'), path.join(DIR, 'stub-dsh.cjs'));
+  const cfg = JSON.parse(fs.readFileSync(path.join(SRC, 'bridge.config.json'), 'utf8'));
   cfg.onebotWs = 'ws://127.0.0.1:' + PORT;
   cfg.notifyOnStartup = false;
   cfg.sessionLock = { enabled: false };
@@ -42,7 +42,7 @@ function setup() {
   cfg.maxPreempt = 2;
   cfg.preemptCooldownMs = 15000;
   cfg.preemptMerge = true;
-  cfg.privateTriggerForOthers = true;
+  cfg.privateTriggerForOthers = false;
   cfg.proactive = Object.assign({}, cfg.proactive, { enabled: false });
   cfg.voice = Object.assign({}, cfg.voice, { enabled: false, eggChance: 0, originalChance: 0 });
   cfg.endSticker = Object.assign({}, cfg.endSticker, { enabled: false });
@@ -73,14 +73,11 @@ function run() {
         else if (m.action === 'get_group_member_list') data = [];
         ws.send(JSON.stringify({ status: 'ok', retcode: 0, data, echo: m.echo }));
       });
-      const cfgNow = JSON.parse(fs.readFileSync(path.join(DIR, 'bridge.config.json'), 'utf8'));
-      const selfId = cfgNow.selfQQ || 10001;
-      const userId = cfgNow.masterQQ || 10002;
       const send = (text, id) => ws.send(JSON.stringify({
-        post_type: 'message', message_type: 'private', self_id: selfId,
-        user_id: userId, message_id: 'pre-' + id, raw_message: text,
+        post_type: 'message', message_type: 'private', self_id: 2659580483,
+        user_id: 3384853894, message_id: 'pre-' + id, raw_message: text,
         message: [{ type: 'text', data: { text } }],
-        sender: { user_id: userId, nickname: 'tester' },
+        sender: { user_id: 3384853894, nickname: 'tester' },
       }));
       setTimeout(() => send('慢任务：数到二十', 1), 1500);
       setTimeout(() => send('快问题：现在几点了', 2), 3500);

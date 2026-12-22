@@ -10,14 +10,14 @@
 # qq-health.ps1; -DryRun proves the branch fires without touching NapCat.
 param([switch]$DryRun)
 $ErrorActionPreference = 'SilentlyContinue'
-$root = $PSScriptRoot
+$root = 'C:\Users\33848\.deepseekharness\qq-bridge'
 $log = Join-Path $root 'selfheal.log'
 $restartStamp = Join-Path $root 'selfheal-restart.stamp'
 $launchStamp = Join-Path $root 'watchdog-napcat.stamp'
-$napcatVbs = Join-Path $env:USERPROFILE 'Documents\qqbot\napcat-node\napcat.vbs'
+$napcatVbs = 'C:\Users\33848\Documents\qqbot\napcat-node\napcat.vbs'
 $probeJs = Join-Path $root 'qq-probe.cjs'
 $notifyJs = Join-Path $root 'qq-notify-all.cjs'
-$node = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages\OpenJS.NodeJS.LTS_Microsoft.Winget.Source_8wekyb3d8bbwe\node-v24.19.0-win-x64\node.exe'
+$node = 'C:\Users\33848\AppData\Local\Microsoft\WinGet\Packages\OpenJS.NodeJS.LTS_Microsoft.Winget.Source_8wekyb3d8bbwe\node-v24.19.0-win-x64\node.exe'
 # health rule lives in qq-health.ps1 (single source of truth, unit-tested)
 . (Join-Path $root 'qq-health.ps1')
 
