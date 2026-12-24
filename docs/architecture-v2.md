@@ -1,0 +1,112 @@
+# v2.0 架构
+
+> 传输/执行链路沿用线上验证过的实现（OneBot、串行队列、DSH headless、会话换代、语音/图/视频）。
+> 被重写的是**上层架构**：内核化 + 声明式能力包 + 社区插件桥 + 主动思考引擎。
+
+## 1. 为什么要这么改
+
+v1 的问题是「一个 196KB 的 bridge.js 把准入/队列/会话/发送/人格/心情/语音/… 全揉在一起，
+插件只是一张手写 require 表」。想加一个能力要动主文件；想接第三方插件无接口；想让它「自己会想」只能靠模板拼念头。
+v2 把**能力**抽成可注册、可调用、可替换的命名能力，把**插件**升级为有生命周期的声明式包，
+并引入一个独立的**主动思考引擎**，让「活着」这件事从模板升级为「有材料 → 该不该想 → 用什么口气想」。
+
+## 2. 分层
+
+```
+bridge.js（传输+执行适配层，保留 v1 已验证实现）
+   │  app = { getState, saveState, sendMessage, execDsh }
+   ▼
+core/kernel（内核装配）
+   ├── core/log        结构化日志 + 环形缓冲
+   ├── core/store      原子状态存储（temp+rename，坏 JSON 备份回落）
+   ├── core/bus        事件总线（错误隔离、通配）
+   ├── core/scheduler  命名定时器（生命周期、unref）
+   ├── core/capabilities 命名能力注册表（拒绝静默覆盖）
+   ├── core/plugin-host  schema3 插件主机（setup/tick/dispose、钩子）
+   ├── core/community    社区插件桥（4 种契约 + cordis 子集 ctx）
+   └── core/think        主动思考引擎（闸门在内核，模型只说内容）
+        │
+        ├── packs/          内置能力包：mind / speech / exec
+        └── community-plugins/  第三方插件示例：hello / heartbeat
+```
+
+## 3. 能力（capabilities）是 v2 的「函数总线」
+
+插件不互相 require，而是把函数注册成 `命名.能力`，其它方 `cap.call(name, ...args)`：
+
+| 能力 | 来自 | 作用 |
+| --- | --- | --- |
+| `exec.dsh` | bridge 注入 | DSH headless（完整工具链，干重活）——工作能力本体 |
+| `exec.fast` | bridge 注入（可选） | 网关快通道（低延迟闲聊） |
+| `send.message` | bridge 注入 | 往某渠道发一条消息 |
+| `mind.ponder` | packs/mind | 给思考引擎的「此刻材料」（心事/关系/目标/钟点） |
+| `mind.noteThought` | packs/mind | 把一句自己想到的念头落进心事 |
+| `mind.promptBlocks` | packs/mind | 心情/关系/身体/成长/内在的提示词块 |
+| `speech.bubbles` / `speech.gate` / `speech.planBubbles` | packs/speech | 拆条 / AI 味门 / 排版 |
+| `exec.describe` / `exec.run` | packs/exec | 报名可用执行器 / 统一派任务 |
+| `think.once` / `think.status` | core/kernel | 立刻想一次 / 思考状态 |
+
+纪律：**重复注册直接报错**（防止「改了实现没生效」的静默覆盖）；缺能力调用抛清晰错误（调用方据此降级）。
+
+## 4. 插件包契约（schema 3）
+
+`packs/manifest.json` 是唯一真源：
+
+```json
+{ "schema": 3, "plugins": [ { "id": "mind", "kind": "mind", "entry": "mind/index.cjs", "requires": [] } ] }
+```
+
+每个 `entry` 模块导出：
+
+```js
+module.exports = {
+  id: 'mind',
+  setup(ctx) {
+    // ctx: { id, config, log, bus, scheduler, state, app, cap, hook, use, fire }
+    return { capabilities: { ponder, noteThought } }; // 自动注册为 mind.ponder / mind.noteThought
+  },
+  tick(ctx) {},      // 可选：被内核每 tickMs 调用
+  dispose(ctx) {},   // 可选：停止时清理
+};
+```
+
+`setup` 抛错 → 只把该插件标 failed（health 可见），不影响其它插件与主链路。
+
+## 5. 社区插件契约
+
+见 [community-plugins/README.md](../community-plugins/README.md)。支持 `register / setup / apply(cordis 外观) / 函数导出`，
+ctx 提供 `logger/on/off/emit/setInterval/setTimeout/get/service/inject/cap/hasCap/registerCap/state/fire/send`。
+`apply` 契约只给 cordis 子集，真依赖 DSH 全宿主 API 的插件会在 setup 抛错 → 如实标 failed，不假装成功。
+
+## 6. 主动思考引擎（think）
+
+```
+loop(每 intervalMs 评估)
+  → 闸门：enabled? 静默时段? 冷却 minGapMs? 每日上限 maxPerDay?  → 不合格就跳过
+  → material = mind.ponder(state)  （心事/关系/目标/钟点/被无视）
+  → impulse = 估一个「现在有多想说」；低于阈值就跳过
+  → 说什么：useModel ? 模型(exec.fast/thinkGen) : 规则模板
+  → sanitize + 去重（不重复未说出口的同句）
+  → pushThought → state.self.thoughts（src=think, spoken=false）
+  → emit 'think'
+```
+
+落进 `state.self.thoughts` 后：`SELF.selfBlock` 会把它渲染进回复提示词的「心事」；
+主动搭话的 `urge` 也会把「有未说出口的心事」计入。于是「想」真的会影响「说」。
+机械闸门全在内核，模型只负责「怎么说」，从结构上避免半夜发癫 / 刷屏。
+
+## 7. 失败姿态
+
+| 场景 | 行为 |
+| --- | --- |
+| 单个 pack setup 抛错 | 只标 failed，health 可见，其它 pack + 主链路照常 |
+| 社区插件 setup 抛错 | 标 failed + reason，不假装加载 |
+| 某个能力不存在 | `cap.call` 抛清晰错误，调用方降级，绝不返回 undefined 静默继续 |
+| 内核启动整体异常 | 只记日志，绝不阻断 v1 主链路（bridge 里 try/catch 包住） |
+| store 读到坏 JSON | 先备份 `.bak-corrupt-*`，再回落默认，绝不把坏数据当正常数据 |
+
+## 8. 自检与回滚
+
+- 离线自检：`npm run test:v2`（kernel 26 项 + think 10 项）；独立内核：`npm run v2:selftest`。
+- 全量：`npm test`（含 v1 原有测试）。
+- 回滚到 1.4.2：`package.json` 还原、删 bridge.js 末尾 v2 引导块、删 `core/ packs/ community-plugins/ v2/ test-v2-*`。

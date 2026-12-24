@@ -210,5 +210,26 @@
     "ollama": "http://127.0.0.1:11434",
     "intervalTicks": 4
   },
-  "_senses_note": "五官：本地视觉模型看屏幕 + 身体读数。无桌面会话/无 ollama 的环境把它设成 false（否则每次启动会白等截图超时）。"
+  "_senses_note": "五官：本地视觉模型看屏幕 + 身体读数。无桌面会话/无 ollama 的环境把它设成 false（否则每次启动会白等截图超时）。",
+  "think": {
+    "enabled": true,
+    "useModel": false,
+    "intervalMs": 1200000,
+    "minGapMs": 3600000,
+    "maxPerDay": 6,
+    "quietHours": [23, 8],
+    "maxChars": 60
+  },
+  "_think_note": "【v2 主动思考引擎 v2】enabled=是否启用；intervalMs=多久评估一次(20min)；minGapMs=两次念头最短间隔(1h)；maxPerDay=每天最多几个念头；quietHours=静默时段；useModel=是否交给模型把念头说成人话(默认 false=规则版零额外开销，开它会用 exec.fast 能力，需网关可用)。念头会落进心事，影响主动搭话与回复里的「心事」。",
+  "plugins": {
+    "packsDir": "packs",
+    "tickMs": 60000,
+    "community": {
+      "enabled": true,
+      "dirs": ["community-plugins"],
+      "allow": [],
+      "maxPlugins": 50
+    }
+  },
+  "_plugins_note": "【v2 插件/社区插件】packsDir=声明式能力包目录；community.dirs=社区插件目录(相对仓库根)；community.allow=白名单(空=全载)；maxPlugins 上限。社区插件契约见 community-plugins/README.md。"
 }

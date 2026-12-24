@@ -3315,3 +3315,51 @@ startInnerLife();
 
 process.on('uncaughtException', (e) => error('未捕获异常: ' + (e && e.stack || e)));
 process.on('unhandledRejection', (e) => error('未处理的 rejection: ' + (e && e.stack || e)));
+
+// ---------------------------------------------------------------- v2 内核（core/）
+// 【v2.0 架构重构】传输/执行链路保持不变（保留经过验证的 OneBot + 队列 + DSH 执行），
+// 把「内核 + 声明式能力包(packs) + 社区插件桥 + 主动思考引擎」作为新架构挂上去：
+//   - bridge.js 降级为「传输 + 执行适配层」，把 state / 发送 / DSH 执行注册成内核能力；
+//   - 主动思考引擎会周期性产生「她自己想到的念头」，落进心事，影响主动搭话与回复；
+//   - 社区插件通过 community-plugins/ 挂载，可调用 exec.run（DSH 工作能力）等。
+// 关键纪律：v2 任何异常都只记日志、绝不阻断 v1 主链路（保守上线）。
+if (process.argv.indexOf('--selftest') < 0 && process.argv.indexOf('--check-stickers') < 0) {
+  try {
+    const V2 = require('./core/index.cjs');
+    const v2log = {
+      debug: () => {}, info: (m) => info('v2 · ' + m), warn: (m) => warn('v2 · ' + m), error: (m) => error('v2 · ' + m),
+      child() { return this; }, recent() { return []; },
+    };
+    const thinkCfg = Object.assign(
+      { enabled: true, useModel: false, intervalMs: 20 * 60 * 1000, minGapMs: 60 * 60 * 1000, maxPerDay: 6, quietHours: [23, 8] },
+      (CFG.think || {})
+    );
+    const v2 = V2.createKernel({
+      root: BASE,
+      log: v2log,
+      config: { logLevel: 'info', think: thinkCfg, plugins: { packsDir: 'packs', tickMs: 60000, community: { dirs: ['community-plugins'] } } },
+      app: {
+        getState: () => state,
+        saveState: () => saveState(state),
+        sendMessage: (chKey, text) => {
+          const s = String(chKey || '');
+          if (s.indexOf('group:') === 0) return callApi('send_msg', { message_type: 'group', group_id: Number(s.slice(6)), message: String(text) });
+          const uid = Number(s.replace(/^private:/, ''));
+          return callApi('send_msg', { message_type: 'private', user_id: uid, message: String(text) });
+        },
+        // 工作能力：整条 DSH headless（带工具链）就是 exec.dsh 的实现
+        execDsh: (prompt, o) => runOnce(prompt, (o && o.timeoutMs) || undefined),
+      },
+    });
+    v2.start().then((h) => {
+      info('v2 内核已启动：packs ' + h.plugins.loaded + '/' + h.plugins.total + '，社区插件 ' + h.community.loaded
+        + '，能力 ' + h.capabilities.length + '，主动思考 ' + (thinkCfg.enabled !== false ? '开（每 ' + Math.round(thinkCfg.intervalMs / 60000) + ' 分钟评估）' : '关'));
+      if (h.plugins.failed || h.community.failed) {
+        warn('v2 有装载失败：packs ' + h.plugins.failed + '，社区 ' + h.community.failed + '（不影响主链路，详见健康报告）');
+      }
+    }).catch((e) => warn('v2 内核启动异常（不影响 v1 主链路）: ' + (e && e.message)));
+    global.__QQBOT_V2__ = v2;
+  } catch (e) {
+    warn('v2 内核装配失败（不影响 v1 主链路）: ' + (e && e.message));
+  }
+}

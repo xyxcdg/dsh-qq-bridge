@@ -1,0 +1,29 @@
+{
+  "schema": 3,
+  "name": "dafeiyu-v2-packs",
+  "version": "2.0.0",
+  "description": "qq-bridge v2 声明式能力包清单（唯一真源）。插件主机按此装载，entry 相对本文件所在目录。",
+  "plugins": [
+    {
+      "id": "mind",
+      "kind": "mind",
+      "entry": "mind/index.cjs",
+      "description": "心智：心情/关系/身体/成长/内在 → 提示词块、主动思考材料（mind.ponder）、念头落账（mind.noteThought）",
+      "config": {}
+    },
+    {
+      "id": "speech",
+      "kind": "speech",
+      "entry": "speech/index.cjs",
+      "description": "说话：拆条/节奏/AI 味门/身份块，暴露 speech.* 能力",
+      "config": {}
+    },
+    {
+      "id": "exec",
+      "kind": "executor",
+      "entry": "executor/index.cjs",
+      "description": "执行器门面：把 DSH headless（工作能力）/ 网关快通道注册成 exec.describe / exec.run，供社区插件统一调用",
+      "config": {}
+    }
+  ]
+}

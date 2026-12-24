@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.0.0
+
+**架构重构：内核化 + 声明式能力包 + 社区插件桥 + 主动思考引擎。**
+传输/执行链路（OneBot 连接、串行队列、DSH headless 执行、会话换代、语音/图/视频）保持不变——那是经过线上验证的部分；被重写的是**上层架构**。
+
+- **新内核 `core/`**：`config`(隐含) / `log` / `store`(原子写+坏 JSON 备份) / `bus`(错误隔离+通配) / `scheduler`(命名定时器,unload 安全) / `capabilities`(命名能力注册表,拒绝静默覆盖) / `plugin-host`(schema3) / `community`(社区插件桥) / `think`(主动思考引擎) / `kernel`(装配)。
+- **插件系统重设计（schema 3）**：插件从「一个模块=一堆函数」升级为有生命周期的包——`setup(ctx)` 可返回能力映射自动注册，支持 `tick/dispose`；引入**能力注册表**（`cap.call('speech.bubbles')`）与**钩子**（`runHooks`）。单个插件失败只标 failed，不影响其它插件与主链路。
+- **新能力包 `packs/`**：`mind`（心情/关系/身体/成长/内在 → 提示词块、`mind.ponder` 思考材料、`mind.noteThought` 念头落账）、`speech`（拆条/节奏/AI 味门，暴露 `speech.*`）、`exec`（`exec.describe`/`exec.run`，把 DSH 工作能力与快通道统一出入口）。
+- **社区插件桥 `community-plugins/`**：支持 4 种契约（register / setup / apply(cordis 外观) / 函数导出），提供 cordis 子集 ctx（logger/on/emit/setInterval/get/service/inject）。第三方插件可调 `exec.run('dsh', …)` 派完整 agent 任务、`mind.noteThought` 塞念头、`send.message` 发消息。附 `hello`（原生契约）与 `heartbeat`（apply 契约）两个示例 + README。
+- **主动思考引擎 `core/think.cjs`（老爹本轮的核心诉求）**：周期性（默认每 20 分钟评估）按自身状态（心事/关系/目标/钟点/被无视）攒「此刻想说什么」，可选用模型把念头说成人话，落进 `state.self.thoughts`，从而真的影响**主动搭话**与**回复里的「心事」**。所有机械闸门（冷却/每日上限/静默时段/概率）在内核，模型只负责「说什么」，避免半夜发癫。默认 `useModel:false`（规则版，零额外模型开销），可在 `bridge.config.json` 的 `think` 段开启。
+- **bridge.js 降级为传输/执行适配层**：把 `state / sendMessage / execDsh` 注册成内核能力；内核启动失败只记日志、绝不阻断 v1 主链路。
+- **测试**：新增 `test-v2-kernel.cjs`（26 项：util/store/bus/scheduler/cap/plugin-host/community/think/kernel 装配）与 `test-v2-think.cjs`（10 项：闸门/模型/回落/去重），并入 `npm test`；`npm run v2:selftest` 独立验证内核。
+- **配置**：`bridge.config.example.json` 新增 `think` 与 `plugins` 段说明。
+- 回滚：把 `package.json` 还原 1.4.2、`bridge.js` 去掉文件末尾 v2 引导块、删除 `core/ packs/ community-plugins/ v2/` 与两个 v2 测试即可回到 1.4.2 行为。
+
 ## 1.4.2
 
 - **群搭话快通道**：群聊搭话不再每次启动 headless DSH 进程，改由 `fastchat.cjs` 直连 OpenAI 兼容网关（`groupChime.fastChat`，同 `group/group` 模型）；实测同一问句 headless 耗时 23~102 秒、直连约 6~8 秒。配置 `fastChat.enabled=false` 即回退原链路。

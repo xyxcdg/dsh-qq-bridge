@@ -44,6 +44,33 @@ QQ 客户端 ──▶ NapCat（OneBot v11）──ws──▶ 本桥 ──spaw
 - 本地控制台：`http://127.0.0.1:8123`（只绑 loopback，写操作要自定义 header）。
 - MCP：把状态/配置/运维动作暴露成 `mcp__qqbot__*` 工具，接进 DSH。
 
+## v2.0 架构（内核化 + 插件 + 社区插件桥 + 主动思考）
+
+v2.0 把上层架构重写为「内核 + 声明式能力包 + 社区插件桥」，传输/执行链路（OneBot、串行队列、DSH headless、会话换代、语音/图/视频）保持线上验证过的实现不变。
+
+```
+                       ┌──────────────────────────────────────────────┐
+   QQ ⇄ NapCat(OneBot) │  bridge.js（传输 + 执行适配层）                │
+        (WS)           │   · 准入/队列/会话/发送/语音/多媒体            │
+                       │   · 把 state / sendMessage / execDsh 注册成能力 │
+                       └───────────────┬──────────────────────────────┘
+                                       │ attach(app)
+                       ┌───────────────▼──────────────────────────────┐
+                       │  core/kernel —— v2 内核                        │
+                       │  log · bus · scheduler · store · capabilities │
+                       │  plugin-host(schema3) · community · think      │
+                       └───┬───────────────┬───────────────┬───────────┘
+                           │               │               │
+                 packs/（能力包）   community-plugins/    exec.dsh（工作能力）
+                 mind/speech/exec    第三方插件（4 种契约）  = DSH headless 全工具链
+```
+
+- **内核 `core/`**：`log/store/bus/scheduler/capabilities/plugin-host/community/think/kernel`。状态原子写、事件错误隔离、命名定时器、能力注册表拒绝静默覆盖。
+- **能力包 `packs/`（schema 3）**：有生命周期的插件包（`setup(ctx)`→能力映射，可 `tick/dispose`）。内置 `mind`（心情/关系/身体/成长/内在 + `mind.ponder`/`mind.noteThought`）、`speech`（拆条/节奏/AI 味门）、`exec`（`exec.describe`/`exec.run`，工作能力统一出入口）。
+- **社区插件 `community-plugins/`**：支持 `register / setup / apply(cordis 外观) / 函数导出` 四种契约，提供 cordis 子集 ctx。第三方插件可调 `exec.run('dsh', …)` 派完整 agent 任务、`mind.noteThought` 塞念头、`send.message` 发消息。见 [community-plugins/README.md](community-plugins/README.md)。
+- **主动思考 `core/think.cjs`**：周期性按自身状态（心事/关系/目标/钟点/被无视）产生「她自己想到的念头」，落进心事，影响主动搭话与回复。机械闸门（冷却/每日上限/静默/概率）在内核，模型只负责「说什么」；默认规则版、零额外开销，`think.useModel=true` 可交给模型。
+- 详见 [docs/architecture-v2.md](docs/architecture-v2.md)。自检：`npm run v2:selftest`。
+
 ## 模块
 
 | 文件 | 职责 |
