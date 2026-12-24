@@ -20,7 +20,7 @@
  * 模型只负责「说什么」，不负责「要不要」，避免半夜发癫。
  */
 
-const { clamp01, clamp, oneLine, hourOf, dayKey, inHourWindow, num } = require('./util.cjs');
+const { clamp01, clamp, oneLine, hourOf, dayKey, inQuiet, num } = require('./util.cjs');
 
 const DEFAULTS = {
   enabled: true,
@@ -113,7 +113,7 @@ function createThinkEngine(deps) {
 
   function gate(state, t) {
     if (!cfg.enabled) return 'disabled';
-    if (!inHourWindow(hourOf(t), cfg.quietHours[0], cfg.quietHours[1])) return 'quiet-hours';
+    if (inQuiet(hourOf(t), cfg.quietHours)) return 'quiet-hours';
     const m = meta(state);
     if (t - num(m.lastThoughtAt, 0) < cfg.minGapMs) return 'cooldown';
     const today = dayKey(t);

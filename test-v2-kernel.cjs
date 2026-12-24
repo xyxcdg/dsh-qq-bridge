@@ -107,6 +107,7 @@ const silentLog = { debug() {}, info() {}, warn() {}, error() {}, child() { retu
   ok('kernel exec.dsh 能力已注册', kernel.cap.has('exec.dsh'));
   ok('kernel exec.run 走 dsh', (await kernel.cap.call('exec.run', 'dsh', 'hi')).text.indexOf('dsh:') === 0);
   ok('kernel think 可用', kernel.cap.has('think.once'));
+  ok('kernel act 装配可用', kernel.cap.has('act.once') && kernel.cap.has('act.status') && Boolean(kernel.health().act), kernel.health().act);
   kernel.stop();
 
   // ---------- think 引擎（force + 规则）----------

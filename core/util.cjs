@@ -57,10 +57,20 @@ function inHourWindow(hour, from, to) {
   return from < to ? hour >= from && hour < to : hour >= from || hour < to;
 }
 
+/** 判断某个小时是否在「静默时段」内（from===to 表示没有静默时段）。语义与 inHourWindow 相反。 */
+function inQuiet(hour, quiet) {
+  const q = Array.isArray(quiet) && quiet.length === 2 ? quiet : [23, 8];
+  const from = Number(q[0]);
+  const to = Number(q[1]);
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return false;
+  if (from === to) return false;
+  return from < to ? (hour >= from && hour < to) : (hour >= from || hour < to);
+}
+
 /** 浅防抖/节流用的「是否还在冷却内」。 */
 function within(now, lastAt, ms) { return (now - Number(lastAt || 0)) < ms; }
 
 module.exports = {
   isObj, merge, clamp, clamp01, num, parseJson, oneLine,
-  iso, dayKey, hourOf, inHourWindow, within,
+  iso, dayKey, hourOf, inHourWindow, inQuiet, within,
 };

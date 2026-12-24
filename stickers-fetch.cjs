@@ -145,33 +145,52 @@ async function main() {
   if (li >= 0) { limit = Math.max(1, Number(argv[li + 1]) || 30); argv.splice(li, 2); }
   const keywords = argv.length ? argv : DEFAULT_KEYWORDS;
   const outDir = path.join(INCOMING, stamp());
-  fs.mkdirSync(outDir, { recursive: true });
+  await fetchImages({ keywords, limit, outDir, log: (s) => console.log(s) });
+  console.log('下一步：看一遍图（不许不正经的），再 node stickers-fetch.cjs --approve <文件名...> 入库');
+}
 
+/**
+ * 供内核「每日自省行动器」等调用：搜索关键词并下载图片到指定目录。
+ * 返回 [{ name, title, url }]；只落盘到 outDir（通常 stickers/_incoming/llm-*），不自动入发送池。
+ */
+async function fetchImages(opts) {
+  const o = opts || {};
+  const limit = Math.max(1, Number(o.limit) || 20);
+  const keywords = (Array.isArray(o.keywords) && o.keywords.length ? o.keywords : DEFAULT_KEYWORDS)
+    .map((x) => String(x || '').trim()).filter(Boolean);
+  const outDir = o.outDir || path.join(INCOMING, stamp());
+  fs.mkdirSync(outDir, { recursive: true });
+  const log = typeof o.log === 'function' ? o.log : () => {};
   const seen = new Set();
-  let saved = 0, tried = 0;
+  const savedList = [];
+  let tried = 0;
   for (const kw of keywords) {
-    for (let page = 0; page < 3 && saved < limit; page++) {
+    for (let page = 0; page < 3 && savedList.length < limit; page++) {
       let items = [];
-      try { items = await baiduUrls(kw, page * 30); } catch (e) { console.log('[!] 搜索失败 ' + kw + ': ' + e.message); break; }
-      console.log('[搜索] ' + kw + ' 第' + (page + 1) + '页 -> ' + items.length + ' 条');
+      try { items = await baiduUrls(kw, page * 30); } catch (e) { log('[!] 搜索失败 ' + kw + ': ' + e.message); break; }
+      log('[搜索] ' + kw + ' 第' + (page + 1) + '页 -> ' + items.length + ' 条');
       if (!items.length) break;
       for (const it of items) {
-        if (saved >= limit) break;
+        if (savedList.length >= limit) break;
         tried++;
         const got = await download(it.url);
         if (!got) continue;
         if (seen.has(got.hash)) continue;
         seen.add(got.hash);
-        const name = String(saved).padStart(3, '0') + got.ext;
+        const name = String(savedList.length).padStart(3, '0') + got.ext;
         fs.writeFileSync(path.join(outDir, name), got.buf);
         fs.appendFileSync(path.join(outDir, 'index.txt'), name + '\t' + it.title + '\t' + it.url + '\n');
-        saved++;
+        savedList.push({ name, title: it.title, url: it.url });
       }
     }
-    if (saved >= limit) break;
+    if (savedList.length >= limit) break;
   }
-  console.log('下载 ' + saved + ' 张（试了 ' + tried + ' 个链接）-> ' + outDir);
-  console.log('下一步：看一遍图（不许不正经的），再 node stickers-fetch.cjs --approve <文件名...> 入库');
+  log('下载 ' + savedList.length + ' 张（试了 ' + tried + ' 个链接）-> ' + outDir);
+  return savedList;
 }
 
-main().catch((e) => { console.error('失败: ' + e.message); process.exit(1); });
+if (require.main === module) {
+  main().catch((e) => { console.error('失败: ' + e.message); process.exit(1); });
+}
+
+module.exports = { listIncoming, fetchImages };

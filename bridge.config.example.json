@@ -221,6 +221,17 @@
     "maxChars": 60
   },
   "_think_note": "【v2 主动思考引擎 v2】enabled=是否启用；intervalMs=多久评估一次(20min)；minGapMs=两次念头最短间隔(1h)；maxPerDay=每天最多几个念头；quietHours=静默时段；useModel=是否交给模型把念头说成人话(默认 false=规则版零额外开销，开它会用 exec.fast 能力，需网关可用)。念头会落进心事，影响主动搭话与回复里的「心事」。",
+  "act": {
+    "enabled": false,
+    "intervalMs": 86400000,
+    "minGapMs": 43200000,
+    "maxPerDay": 1,
+    "quietHours": [23, 8],
+    "runAtHour": -1,
+    "remoteBase": "",
+    "summaryChars": 260
+  },
+  "_act_note": "【v2.1 每日自省行动器】每天一次，由模型先「总结今天的自己」再自行决定要不要做一件具体的事（可不动作、不循环）：fetch_stickers（找表情包→只下到候选区 stickers/_incoming，不自动入池）/ apply_quirk / drop_quirk（改口癖）/ install_plugin / uninstall_plugin（从 community-shelf/ 或 remoteBase 拉社区插件，下次重启装载）。runAtHour=0-23 表示每天那个整点后补跑一次（当天已总结不重复调模型）；-1=按 intervalMs。默认关。模型走 exec.fast（bridge 用 groupChime.fastChat 的网关）；act.fastChat 可单独覆盖 baseUrl/model/maxTokens/timeoutMs（其余沿用 groupChime.fastChat）。",
   "plugins": {
     "packsDir": "packs",
     "tickMs": 60000,

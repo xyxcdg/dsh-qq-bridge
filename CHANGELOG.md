@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.1.0
+
+**插件自进化：每日自省行动器（LLM 决定、系统执行）。**
+
+- **新增 `core/act.cjs`（`createLlmActor`）**：每天一次（`runAtHour` 定点补跑或 `intervalMs`，`maxPerDay:1`、`minGapMs:12h` 兜底）调一次模型——先把「今天的总结」写进 `state.act.summaries`（留 30 条，含 `lastSummaryDay`，桥接晚启动当天补跑不重复调模型），再由模型自行决定要不要为明天做**一件**具体的事；**不循环、不编排**，`action:null` 就是不动。模型只输出一行 JSON（`summary/action/reason/params`）。
+- **动作表（均带写保护门 `requireFile`/`requireDir`）**：`fetch_stickers`（`stickers-fetch.cjs` 新导出 `fetchImages({keywords,limit,outDir})`，只下到 `stickers/_incoming/llm-<ts>`，**不自动入发送池**——沿用 2026-10-17 规矩）、`apply_quirk` / `drop_quirk`（写 `state.growth.quirks`，`n:3` 即生效）、`install_plugin`（本地 `community-shelf/` 或 `act.remoteBase` 远端货架 → `community-plugins/`，下次重启装载）、`uninstall_plugin`（移回货架）。`skipped` 取值：`disabled / no-decider / decide-error / no-action / quiet-hours / cooldown / daily-cap / not-permitted / unknown-action`。
+- **社区货架 `community-shelf/`**：不进自动装载；放示例 `clock.cjs`、`act-journal.cjs`（监听 `act` 事件记心事）与 README。
+- **内核接线**：`core/kernel.cjs` 装配 `act`，注册能力 `act.once` / `act.status`，`health()` 增加 `act`，`boot()` 仅在 `act.enabled===true` 时排程；`bridge.js` v2 引导块传入 `CFG.act` 与 `plugins.community`，并注入 `execFast`（走 `groupChime.fastChat` 网关，`fastchat.cjs`；`act.fastChat` 可单独覆盖 `baseUrl/model/maxTokens/timeoutMs`）供 act/think 的模型调用。
+- **修复 `core/think.cjs` 静默时段语义反转**：原 `!inHourWindow(hour, 23, 8)` 在 8–23 点跳过、23–8 点反而运行；新增 `util.inQuiet(hour, quiet)`（`from===to`=无静默时段），think 与 act 统一使用。
+- **测试**：新增 `test-v2-act.cjs`（26 项：闸门/每日一次/静默/不动作/写保护/口癖/装-卸插件/远端货架/定点补跑）；`test-v2-kernel.cjs` 加 act 能力装配断言（27 项）；`npm test` / `npm run test:v2` 纳入。
+- **配置**：`bridge.config.example.json` 新增 `act` 段（默认 `enabled:false`，含 `_act_note`）。
+- 回滚：`package.json` 还原 2.0.0、`bridge.js` 还原 v2 引导块、删 `core/act.cjs`、`community-shelf/`、`test-v2-act.cjs`；live 上把 `act.enabled` 改 `false` 重启即停。
+
 ## 2.0.0
 
 **架构重构：内核化 + 声明式能力包 + 社区插件桥 + 主动思考引擎。**

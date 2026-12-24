@@ -3334,10 +3334,19 @@ if (process.argv.indexOf('--selftest') < 0 && process.argv.indexOf('--check-stic
       { enabled: true, useModel: false, intervalMs: 20 * 60 * 1000, minGapMs: 60 * 60 * 1000, maxPerDay: 6, quietHours: [23, 8] },
       (CFG.think || {})
     );
+    const actCfg = Object.assign({ enabled: false }, (CFG.act || {}));
+    const commCfg = Object.assign(
+      { enabled: true, dirs: ['community-plugins'], allow: [], maxPlugins: 50 },
+      (CFG.plugins && CFG.plugins.community) || {}
+    );
+    const pluginsCfg = Object.assign({ packsDir: 'packs', tickMs: 60000 }, (CFG.plugins || {}), { community: commCfg });
+    // 快通道（每日自省/思考的模型）：走 groupChime.fastChat 的 OpenAI 兼容网关；
+    // act.fastChat 可只给自省单独覆盖 baseUrl/model/maxTokens/timeoutMs（其余沿用）
+    const FC2 = Object.assign({}, ((CFG.groupChime || {}).fastChat) || {}, (actCfg.fastChat || {}));
     const v2 = V2.createKernel({
       root: BASE,
       log: v2log,
-      config: { logLevel: 'info', think: thinkCfg, plugins: { packsDir: 'packs', tickMs: 60000, community: { dirs: ['community-plugins'] } } },
+      config: { logLevel: 'info', think: thinkCfg, act: actCfg, plugins: pluginsCfg },
       app: {
         getState: () => state,
         saveState: () => saveState(state),
@@ -3349,11 +3358,23 @@ if (process.argv.indexOf('--selftest') < 0 && process.argv.indexOf('--check-stic
         },
         // 工作能力：整条 DSH headless（带工具链）就是 exec.dsh 的实现
         execDsh: (prompt, o) => runOnce(prompt, (o && o.timeoutMs) || undefined),
+        execFast: async (prompt, o) => {
+          const text = await FAST.chat({
+            baseUrl: FC2.baseUrl || 'http://127.0.0.1:3425/v1',
+            model: FC2.model || 'group/group',
+            prompt: String(prompt || ''),
+            maxTokens: Number(o && o.maxTokens) || 400,
+            timeoutMs: Number(FC2.timeoutMs) || 30000,
+            apiKey: FC2.apiKey || '',
+          });
+          return { text: String(text || '') };
+        },
       },
     });
     v2.start().then((h) => {
       info('v2 内核已启动：packs ' + h.plugins.loaded + '/' + h.plugins.total + '，社区插件 ' + h.community.loaded
-        + '，能力 ' + h.capabilities.length + '，主动思考 ' + (thinkCfg.enabled !== false ? '开（每 ' + Math.round(thinkCfg.intervalMs / 60000) + ' 分钟评估）' : '关'));
+        + '，能力 ' + h.capabilities.length + '，主动思考 ' + (thinkCfg.enabled !== false ? '开（每 ' + Math.round(thinkCfg.intervalMs / 60000) + ' 分钟评估）' : '关')
+        + '，每日自省 ' + (actCfg.enabled === true ? '开（每天一次' + (actCfg.runAtHour >= 0 ? '，' + actCfg.runAtHour + ' 点后补跑' : '') + '）' : '关'));
       if (h.plugins.failed || h.community.failed) {
         warn('v2 有装载失败：packs ' + h.plugins.failed + '，社区 ' + h.community.failed + '（不影响主链路，详见健康报告）');
       }

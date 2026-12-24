@@ -69,6 +69,7 @@ v2.0 把上层架构重写为「内核 + 声明式能力包 + 社区插件桥」
 - **能力包 `packs/`（schema 3）**：有生命周期的插件包（`setup(ctx)`→能力映射，可 `tick/dispose`）。内置 `mind`（心情/关系/身体/成长/内在 + `mind.ponder`/`mind.noteThought`）、`speech`（拆条/节奏/AI 味门）、`exec`（`exec.describe`/`exec.run`，工作能力统一出入口）。
 - **社区插件 `community-plugins/`**：支持 `register / setup / apply(cordis 外观) / 函数导出` 四种契约，提供 cordis 子集 ctx。第三方插件可调 `exec.run('dsh', …)` 派完整 agent 任务、`mind.noteThought` 塞念头、`send.message` 发消息。见 [community-plugins/README.md](community-plugins/README.md)。
 - **主动思考 `core/think.cjs`**：周期性按自身状态（心事/关系/目标/钟点/被无视）产生「她自己想到的念头」，落进心事，影响主动搭话与回复。机械闸门（冷却/每日上限/静默/概率）在内核，模型只负责「说什么」；默认规则版、零额外开销，`think.useModel=true` 可交给模型。
+- **每日自省行动器 `core/act.cjs`（v2.1）**：每天一次调模型——先「总结今天的自己」落账 `state.act.summaries`，再由模型自行决定要不要做**一件**具体的事：找表情包（只下候选区 `stickers/_incoming`，不自动入池）、改/删口癖、从社区货架 `community-shelf/` 装或卸插件（下次重启装载）。**不循环、不编排**，模型说不动作就真的不动；动作带写保护门（缺文件/目录如实标 `not-permitted`）；默认关，`act.enabled=true` 开启（模型走 `exec.fast`，即 `groupChime.fastChat` 网关；`act.fastChat` 可单独指定 `baseUrl/model/maxTokens/timeoutMs`）。
 - 详见 [docs/architecture-v2.md](docs/architecture-v2.md)。自检：`npm run v2:selftest`。
 
 ## 模块

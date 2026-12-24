@@ -25,8 +25,9 @@ const { createCapabilities } = require('./capabilities.cjs');
 const { createPluginHost } = require('./plugin-host.cjs');
 const { createCommunityHost } = require('./community.cjs');
 const { createThinkEngine } = require('./think.cjs');
+const { createLlmActor } = require('./act.cjs');
 
-const VERSION = '2.0.0';
+const VERSION = '2.1.0';
 const API = 3;
 
 function createKernel(opts) {
@@ -104,6 +105,43 @@ function createKernel(opts) {
   cap.register('think.once', (opt) => think.thinkOnce(opt));
   cap.register('think.status', () => think.status());
 
+  // —— 每日自省行动器（LLM 决定、系统执行）——
+  const actCfg = config.act || {};
+  const actDirs = {
+    stickersPool: path.join(root, 'stickers', 'memes', 'web'),
+    stickersIncoming: path.join(root, 'stickers', '_incoming'),
+    communityShelf: path.join(root, 'community-shelf'),
+    communityPlugins: commDirs[0] || path.join(root, 'community-plugins'),
+    growPlugin: path.join(root, 'grow.cjs'),
+    stickersFetch: path.join(root, 'stickers-fetch.cjs'),
+  };
+  const act = createLlmActor({
+    log: log.child ? log.child('act') : log,
+    cfg: actCfg,
+    bus,
+    getState: () => stateSvc.get(),
+    saveState: () => stateSvc.save(),
+    decide: pickDecider(app, cap),
+    ctx: {
+      dirs: actDirs,
+      remoteBase: actCfg.remoteBase || '',
+      saveState: () => { try { stateSvc.save(); return true; } catch (_) { return false; } },
+      getGrow: () => {
+        const st = stateSvc.get() || {};
+        if (!st.growth || typeof st.growth !== 'object') st.growth = {};
+        return st.growth;
+      },
+      fetchImages: async (o2) => {
+        const mod = require(actDirs.stickersFetch);
+        if (!mod || typeof mod.fetchImages !== 'function') throw new Error('stickers-fetch.cjs 未导出 fetchImages');
+        return mod.fetchImages(o2);
+      },
+      fetchText: typeof app.fetchText === 'function' ? app.fetchText : defaultFetchText,
+    },
+  });
+  cap.register('act.once', (opt) => act.runOnce(opt));
+  cap.register('act.status', () => act.status());
+
   let booted = false;
   let lastPluginHealth = null;
   let lastCommunityHealth = null;
@@ -118,10 +156,13 @@ function createKernel(opts) {
     scheduler.every('plugin-tick', tickMs, () => pluginHost.tickAll());
     // 主动思考循环
     if (thinkCfg.enabled !== false) think.start(scheduler);
+    // 每日自省行动器（默认关；开着才排）
+    if (actCfg.enabled === true) act.start(scheduler);
     booted = true;
     bus.emit('kernel.ready', { version: VERSION, plugins: lastPluginHealth && lastPluginHealth.loaded });
     log.info('内核就绪 v' + VERSION + '：packs ' + (lastPluginHealth ? lastPluginHealth.loaded + '/' + lastPluginHealth.total : '?')
-      + '，社区插件 ' + (lastCommunityHealth ? (lastCommunityHealth.loaded || 0) : 0) + '，能力 ' + cap.size() + '，think ' + (thinkCfg.enabled !== false ? 'on' : 'off'));
+      + '，社区插件 ' + (lastCommunityHealth ? (lastCommunityHealth.loaded || 0) : 0) + '，能力 ' + cap.size()
+      + '，think ' + (thinkCfg.enabled !== false ? 'on' : 'off') + '，act ' + (actCfg.enabled === true ? 'on' : 'off'));
     return health();
   }
 
@@ -143,12 +184,13 @@ function createKernel(opts) {
       plugins: ph,
       community: ch,
       think: think.status(),
+      act: act.status(),
       capabilities: cap.list().map((c) => c.name),
       scheduler: scheduler.list(),
     };
   }
 
-  return { VERSION, API, log, bus, scheduler, store, cap, state: stateSvc, pluginHost, community, think, boot, start, stop, health };
+  return { VERSION, API, log, bus, scheduler, store, cap, state: stateSvc, pluginHost, community, think, act, boot, start, stop, health };
 }
 
 /** 选一个「生成念头」的函数：优先 app.thinkGen，其次 exec.fast（仅当 useModel 打开）。 */
@@ -161,6 +203,44 @@ function pickGen(app, cap) {
     };
   }
   return null;
+}
+
+/** 选一个「每日自省决策」函数：优先 app.actDecide，其次 exec.fast（模型输出一行 JSON）。 */
+function pickDecider(app, cap) {
+  if (typeof app.actDecide === 'function') return (p, c) => app.actDecide(p, c);
+  if (cap.has('exec.fast')) {
+    return async (p) => {
+      const out = await cap.call('exec.fast', p, { maxTokens: 400, maxChars: 400, purpose: 'act' });
+      return out && out.text ? out.text : (typeof out === 'string' ? out : '');
+    };
+  }
+  return null;
+}
+
+/** 拉远端货架文本（显式 agent 绕开环境代理；只收文本，上限 512KB）。 */
+function defaultFetchText(url, opt) {
+  return new Promise((resolve, reject) => {
+    let u;
+    try { u = new URL(String(url)); } catch (e) { reject(e); return; }
+    const lib = u.protocol === 'https:' ? require('https') : require('http');
+    const req = lib.get(u, {
+      timeout: (opt && opt.timeoutMs) || 15000,
+      agent: new lib.Agent({ keepAlive: false }),
+      headers: { 'User-Agent': 'qq-bridge-v2' },
+    }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        res.resume();
+        defaultFetchText(new URL(res.headers.location, u).toString(), opt).then(resolve, reject);
+        return;
+      }
+      if (res.statusCode !== 200) { res.resume(); reject(new Error('HTTP ' + res.statusCode)); return; }
+      const chunks = []; let size = 0;
+      res.on('data', (d) => { size += d.length; if (size <= 512 * 1024) chunks.push(d); });
+      res.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.on('error', reject);
+  });
 }
 
 module.exports = { createKernel, VERSION, API };

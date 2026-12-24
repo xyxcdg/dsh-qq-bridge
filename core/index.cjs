@@ -12,9 +12,10 @@ const { createCapabilities } = require('./capabilities.cjs');
 const { createPluginHost } = require('./plugin-host.cjs');
 const { createCommunityHost } = require('./community.cjs');
 const { createThinkEngine } = require('./think.cjs');
+const { createLlmActor } = require('./act.cjs');
 
 module.exports = {
   createKernel, VERSION, API,
   createLog, createBus, createScheduler, createStore, createCapabilities,
-  createPluginHost, createCommunityHost, createThinkEngine,
+  createPluginHost, createCommunityHost, createThinkEngine, createLlmActor,
 };
