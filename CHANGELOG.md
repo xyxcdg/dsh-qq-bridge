@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.1.1
+
+**面板 v6：每日自省上屏（看今日总结 / 改开关、时间点、模型 / 手动自省一次）。**
+
+- **控制台（@local/qqbot-panel 宿主半 + 客户端半，仓库 `panel-data.mjs` 同步）**：
+  - 「她自己」页签新增「每日自省（自己决定要不要动）」卡片：开关、调度（每天 `runAtHour` 点后 / 每 N 小时）、模型、今天是否已总结、最近一次总结、今天的总结、最近每日总结、最近动手、社区货架与已装社区插件、日志里的「每日自省」行；底部按钮「现在就自省一次」。
+  - 配置页「能力开关」加「每日自省」，另加「每日自省时间点」（-1=按间隔，0–23=每天那个整点后补跑）与「每日自省模型」（空=沿用 `groupChime.fastChat`）——写 `config.act.enabled/runAtHour/fastChat.model`，写前备份，改完重启桥接生效。
+  - 状态版本 `version: 6`（旧宿主半没重启时前端按 v5 兜底显示 `—`，不报错）；`verify-data` 78 项、`verify-route` 23 项、`verify-client` 七页签渲染全过。
+- **`bridge.js`**：面板信号 `.act-now`（`memory/.act-now`，消费一次即失效）→ 调 v2 内核能力 `act.once`，`bridge.log` 记「手动自省：<总结> → <动作>/不动作」。
+- 宿主半（`index.js` / `lib/data.js`）不热加载：改完需重启 DSH 桌面端才换版；客户端半 `client.js` 刷新即换版。
+- 回滚：还原 `bridge.js`、`panel-data.mjs` 到 2.1.0，插件还原 `.bak-act-*` 备份并重启 DSH。
+
 ## 2.1.0
 
 **插件自进化：每日自省行动器（LLM 决定、系统执行）。**

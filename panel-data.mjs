@@ -755,6 +755,86 @@ export function readDigestView(state) {
   };
 }
 
+/* ------------------------------------------------------ 每日自省行动器（v6） */
+/**
+ * 每日自省（core/act.cjs，v2.1）：模型每天一次先「总结今天的自己」，再自行决定
+ * 要不要做一件具体的事（找表情包 / 改口癖 / 从社区货架装或卸插件）；不循环、可不动作。
+ * 这里只读 state.act 与 config.act，没跑过就如实说没跑过。
+ */
+export function readActView(config, state) {
+  const now = Date.now();
+  const cfg = (config && config.act) || {};
+  const a = (state && state.act) || {};
+  const today = localDay(now);
+  const rows = (a.summaries || [])
+    .filter(Boolean)
+    .map((s) => {
+      const at = Number(s.at || 0);
+      return {
+        at,
+        day: String(s.day || ''),
+        minutesAgo: at ? Math.max(0, Math.round((now - at) / 60000)) : null,
+        summary: String(s.summary || ''),
+        action: s.action ? String(s.action) : null,
+        reason: String(s.reason || ''),
+      };
+    })
+    .sort((x, y) => y.at - x.at);
+  const todayRow = rows.find((r) => r.day === today) || null;
+  const history = (a.history || [])
+    .filter(Boolean)
+    .slice(-6)
+    .map((x) => ({
+      at: Number(x.at || 0),
+      minutesAgo: x.at ? Math.max(0, Math.round((now - Number(x.at)) / 60000)) : null,
+      kind: String(x.kind || ''),
+      ok: Boolean(x.ok),
+    }))
+    .reverse();
+  const listPlugins = (dir) => {
+    try {
+      return fs
+        .readdirSync(dir)
+        .filter((f) => /\.(c?js|mjs)$/i.test(f))
+        .map((f) => f.replace(/\.(c?js|mjs)$/i, ''))
+        .sort();
+    } catch {
+      return [];
+    }
+  };
+  const shelf = BRIDGE_DIR ? listPlugins(path.join(BRIDGE_DIR, 'community-shelf')) : [];
+  const installed = BRIDGE_DIR ? listPlugins(path.join(BRIDGE_DIR, 'community-plugins')) : [];
+  const runAtHour = Number.isFinite(Number(cfg.runAtHour)) ? Number(cfg.runAtHour) : -1;
+  const lastSummaryAt = Number(a.lastSummaryAt || 0);
+  return {
+    enabled: cfg.enabled === true,
+    runAtHour,
+    intervalMs: Number(cfg.intervalMs || 86400000),
+    maxPerDay: Number(cfg.maxPerDay || 1),
+    quietHours: Array.isArray(cfg.quietHours) ? cfg.quietHours.map(Number) : [23, 8],
+    // 实际用的模型：act.fastChat 覆盖优先，否则沿用 groupChime.fastChat
+    model: String(
+      ((cfg.fastChat || {}).model) ||
+        (((config && config.groupChime && config.groupChime.fastChat) || {}).model) ||
+        '',
+    ),
+    count: Number(a.count || 0),
+    dayKey: String(a.dayKey || ''),
+    lastSummaryAt,
+    lastSummaryMinutesAgo: lastSummaryAt ? Math.max(0, Math.round((now - lastSummaryAt) / 60000)) : null,
+    lastSummaryDay: String(a.lastSummaryDay || ''),
+    summarizedToday: String(a.lastSummaryDay || '') === today,
+    today,
+    todaySummary: todayRow,
+    summaries: rows.slice(0, 6),
+    summaryCount: rows.length,
+    history,
+    shelf,
+    installed,
+    lastLog: logFind(LOG_PATH, /每日自省/, 2),
+  };
+}
+
 /** 本地 YYYY-MM-DD（不能用 toISOString：UTC 会让「今天」在早上 8 点前错一天）。 */
 export function localDay(ms) {
   const d = new Date(ms || Date.now());
@@ -834,7 +914,7 @@ export async function buildStatus() {
   return {
     ok: true,
     now,
-    version: 5,
+    version: 6,
     bridgeDir: BRIDGE_DIR || '',
     account: { ...account, ageSec: probeCache.at ? Math.round((now - probeCache.at) / 1000) : null },
     bridge: {
@@ -902,6 +982,7 @@ export async function buildStatus() {
     recycle: readRecycleView(state),
     convSummaries: readConvSummaryView(state),
     digests: readDigestView(state),
+    act: readActView(config, state),
     body: state.body || {},
     innerLife: state.innerLife || {},
     growth: state.growth || {},
@@ -978,6 +1059,11 @@ export function readConfigView() {
       // 话术开关：回执与进度播报（老爹 2026-10-23 要求全关，只给答案）
       ackEnabled: Number(chat.ackDelayMs) >= 0,
       progressEnabled: Number(chat.progressDelayMs) >= 0 && Number(chat.progressDelayMs) < 86400000,
+      // 每日自省行动器（v2.1 / core/act.cjs）
+      actEnabled: Boolean(config.act && config.act.enabled),
+      actRunAtHour: Number.isFinite(Number(config.act && config.act.runAtHour)) ? Number(config.act.runAtHour) : -1,
+      actMaxPerDay: Number((config.act && config.act.maxPerDay) || 1),
+      actModel: String((((config.act || {}).fastChat || {}).model) || ''),
     },
   };
 }
@@ -1072,6 +1158,23 @@ export function saveConfigView(body) {
         ? current
         : 120000
       : 86400000;
+  }
+
+  // 每日自省行动器（键名与 core/act.cjs 读的完全一致；act.fastChat 可单独覆盖模型）
+  config.act = config.act || {};
+  if (typeof body.actEnabled === 'boolean') config.act.enabled = body.actEnabled;
+  const actHour = clampNumber(body.actRunAtHour, -1, 23);
+  if (actHour != null) config.act.runAtHour = Math.round(actHour);
+  const actMax = clampNumber(body.actMaxPerDay, 1, 5);
+  if (actMax != null) config.act.maxPerDay = Math.round(actMax);
+  if (typeof body.actModel === 'string') {
+    const m = body.actModel.trim();
+    if (m) {
+      config.act.fastChat = config.act.fastChat || {};
+      config.act.fastChat.model = m;
+    } else if (config.act.fastChat) {
+      delete config.act.fastChat.model;
+    }
   }
 
   fs.writeFileSync(CFG_PATH, JSON.stringify(config, null, 2), 'utf8');
@@ -1176,6 +1279,16 @@ export async function runAction(action, payload) {
       ok: true,
       message: '搜到 ' + (r.items ? r.items.length : 0) + ' 条（' + (r.source || '?') + '，' + (r.ms || 0) + 'ms）',
       result: r,
+    };
+  }
+
+  // 每日自省：投信号文件，桥接（v2 内核）每 5 秒消费一次 → 真的跑一次模型自省
+  if (action === 'act-now') {
+    const dropped = dropSignal('.act-now');
+    if (!dropped.ok) return dropped;
+    return {
+      ok: true,
+      message: '已通知她自省一次（模型先总结今天，再自行决定要不要做一件事；最多 5 秒内接单，结果看 bridge.log 的「每日自省」）',
     };
   }
 

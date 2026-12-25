@@ -3248,6 +3248,29 @@ function startInnerLife() {
           });
         }
       }
+      // 【2026-12-25 面板 v6】「现在就自省一次」：信号文件、消费一次即失效。
+      // 走 v2 内核的 act.once（同一条每日自省：一次模型调用 → 总结今天的自己 → 自行决定要不要做一件事）。
+      const actFlag = path.join(BASE, 'memory', '.act-now');
+      if (fs.existsSync(actFlag)) {
+        fs.unlinkSync(actFlag);
+        info('面板点了「现在就自省一次」');
+        try {
+          const v2 = global.__QQBOT_V2__;
+          if (v2 && v2.cap && v2.cap.has('act.once')) {
+            Promise.resolve(v2.cap.call('act.once')).then((r) => {
+              if (!r) { warn('手动自省没有结果'); return; }
+              if (r.ok) {
+                info('手动自省：' + (r.summary || '（没给总结）')
+                  + (r.action ? ' → ' + r.action + (r.skipped ? '（未执行：' + r.skipped + '）' : '（成了）') : ' → 不动作'));
+              } else {
+                info('手动自省未写总结：' + (r.skipped || 'error') + (r.error ? '（' + r.error + '）' : ''));
+              }
+            }).catch((e) => warn('手动自省异常: ' + (e && e.message)));
+          } else {
+            warn('收到「现在就自省一次」，但 v2 内核还没就绪（稍后再试）');
+          }
+        } catch (e) { warn('手动自省异常: ' + (e && e.message)); }
+      }
     } catch (e) { warn('面板信号处理失败: ' + (e && e.message)); }
   }, 5000);
   if (flagTimer && typeof flagTimer.unref === 'function') flagTimer.unref();

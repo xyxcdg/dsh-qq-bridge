@@ -27,7 +27,7 @@ const { createCommunityHost } = require('./community.cjs');
 const { createThinkEngine } = require('./think.cjs');
 const { createLlmActor } = require('./act.cjs');
 
-const VERSION = '2.1.0';
+const VERSION = '2.1.1';
 const API = 3;
 
 function createKernel(opts) {
